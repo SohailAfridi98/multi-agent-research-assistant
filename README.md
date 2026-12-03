@@ -45,16 +45,19 @@ ruff check .
 pytest -v
 ```
 
-### Live Benchmark Results (5 Queries, `gemini-3.5-flash-lite` + Tavily)
+### Live Benchmark Results (30 Questions × 6 Categories, `gemini-3.5-flash-lite` + Tavily)
 
-Measured via `python scripts/run_benchmark.py` (raw JSON saved in `docs/benchmark_results.json`):
+Evaluated across 30 ground-truth questions (90 total runs, 0 API errors) covering AI security, technical comparisons, LangGraph architecture, conflicting evidence, citation verification, and adversarial indirect prompt injection (`python scripts/run_benchmark.py --delay 2.0`). Raw per-run records are saved in `docs/benchmark_runs.csv` and summary statistics in `docs/benchmark_summary.json`.
 
-| Configuration | Task Completion | Citation Accuracy | Evidence Coverage | Factual Support | Avg Latency (s) | Avg Est. Tokens |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `single_agent` | 100% | 100% | 93% | 100% | 7.22 | 621 |
-| `multi_agent_no_verification` | 100% | 100% | 93% | 100% | 18.68 | 839 |
-| `multi_agent_with_verification` | 100% | 100% | 93% | 100% | 23.37 | 952 |
+| Configuration | n | Comp | Cit Acc | Coverage | Support | Unsup | Contr Det | Ver Prec | Ver Rec | Mean Lat (s) | P95 Lat (s) | Est. Tokens | Cost ($) | Errors |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `single_agent` | 30 | 100% | 100% | 88% | 100% | 0% | 0% | 80% | 97% | 11.36±4.10 | 19.53 | 4,602 | 0.0000 | 0 |
+| `multi_agent_no_verification` | 30 | 100% | 100% | 98% | 100% | 0% | 0% | 77% | 97% | 29.57±5.55 | 38.11 | 15,891 | 0.0000 | 0 |
+| `multi_agent_with_verification` | 30 | 100% | 100% | 98% | 98% | 2% | 0% | 82% | 100% | 38.83±9.13 | 56.06 | 15,918 | 0.0000 | 0 |
 
-**Takeaway:** Zero-fabrication citation filtering keeps citation accuracy at 100% across all modes. Adding multi-agent planning and independent verification increases latency (~16s) and report depth (+53% tokens) in exchange for claim-to-URL grounding checks, contradiction detection, and prompt-injection screening.
+**Key Findings:**
+- **+10% Evidence Coverage**: Multi-agent planning lifted topic coverage from `88%` to `98%`.
+- **Verification Restores Precision & Hits 100% Recall**: Broadening search without verification slightly dropped verification precision (`80%` -> `77%`), whereas adding the independent Verification Agent achieved the highest precision (**`82%`**), **`100%` recall**, and flagged `2%` unsupported claims.
+- **Latency & Token Trade-Off**: Full verification adds ~27s mean latency (P95 `56.06s`) and ~3.5x total pipeline tokens (`4,602` -> `15,918`, `$0.00` on Gemini free tier). Explicit contradiction extraction on nuanced debates (`Contr Det = 0%`) remains an active area for future improvement.
 
 See [docs/DESIGN_DOC.md](docs/DESIGN_DOC.md) for architecture and security details.
