@@ -19,7 +19,8 @@ available sources provided below.
 Rules:
 1. Reference sources using numbered citations [1], [2], etc. matching the source list.
 2. Never invent URLs, statistics, or claims that are not in the verified claims.
-3. Explicitly note any missing topics or contradictions in the limitations list."""
+3. Explicitly note any missing topics or contradictions in the limitations list.
+4. Every item in `sections` MUST contain both a `## Section Title` AND 1-2 full explanatory paragraphs with inline citations (never titles alone)."""
 
 
 def _build_writer_prompt(
