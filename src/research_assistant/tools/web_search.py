@@ -60,11 +60,14 @@ def tavily_search(
             continue
         title = str(item.get("title", "")).strip()
         score = _clamp_score(item.get("score", 0.5))
+        pub_raw = item.get("published_date")
+        pub_date = str(pub_raw).strip() if pub_raw else None
         evidence.append(
             SourceEvidence(
                 url=url,
                 title=title,
                 snippet=snippet,
+                published_date=pub_date,
                 credibility_score=score,
             )
         )

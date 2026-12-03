@@ -1,6 +1,6 @@
-"""Professional dark-theme Gradio SaaS dashboard for Multi-Agent Research Assistant."""
+"""Phase 2 Gradio SaaS dashboard for the Multi-Agent Research Assistant."""
 
-import tempfile
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -15,6 +15,15 @@ from research_assistant.schemas.evidence import SourceEvidence
 from research_assistant.tools.pdf_reader import DocumentChunk, load_and_chunk_pdf
 from research_assistant.tools.retrieval import HybridRetriever
 from research_assistant.tools.web_search import make_tavily_search_fn
+from research_assistant.ui_helpers import (
+    format_execution_timeline,
+    format_interactive_citations,
+    format_reader_markdown,
+    render_hero_html,
+    render_stats_html,
+    write_report_markdown_file,
+    write_report_pdf_file,
+)
 
 DASHBOARD_CSS = """
 <style>
@@ -38,32 +47,46 @@ body, .gradio-container {
     background: linear-gradient(135deg, #141C30 0%, #1B2740 100%);
     border: 1px solid var(--border-color);
     border-radius: 14px;
-    padding: 18px 22px;
-    margin-bottom: 14px;
+    padding: 16px 20px;
+    margin-bottom: 12px;
+}
+.hero-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 4px;
 }
 .hero-title {
-    font-size: 1.55rem;
+    font-size: 1.5rem;
     font-weight: 700;
     color: var(--text-primary) !important;
-    margin: 0 0 4px 0;
+}
+.mode-pill {
+    background: rgba(249, 115, 22, 0.18);
+    border: 1px solid var(--accent);
+    color: #FDBA74 !important;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
 }
 .hero-sub {
     color: var(--text-secondary) !important;
-    font-size: 0.92rem;
-    margin: 0;
+    font-size: 0.90rem;
 }
 .pipeline-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 10px;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
 }
 .agent-card {
     background: var(--bg-card);
     border: 1px solid var(--border-color);
     border-radius: 12px;
     padding: 12px 14px;
-    transition: border-color 0.2s ease;
 }
 .agent-card.running {
     border-color: var(--accent);
@@ -71,6 +94,7 @@ body, .gradio-container {
 }
 .agent-card.completed { border-color: var(--success); }
 .agent-card.failed { border-color: var(--error); }
+.agent-card.waiting { border-color: #3B4C70; }
 .agent-name {
     font-weight: 700;
     font-size: 0.92rem;
@@ -84,19 +108,19 @@ body, .gradio-container {
     padding: 2px 8px;
     border-radius: 999px;
     background: var(--bg-secondary);
-    color: var(--text-secondary);
+    color: #CBD5E1 !important;
 }
 .agent-card.running .status-badge {
     background: rgba(249, 115, 22, 0.18);
-    color: #FDBA74;
+    color: #FDBA74 !important;
 }
 .agent-card.completed .status-badge {
     background: rgba(34, 197, 94, 0.18);
-    color: #86EFAC;
+    color: #86EFAC !important;
 }
 .agent-card.failed .status-badge {
     background: rgba(239, 68, 68, 0.18);
-    color: #FCA5A5;
+    color: #FCA5A5 !important;
 }
 .workflow-bar {
     display: flex;
@@ -107,7 +131,7 @@ body, .gradio-container {
     border: 1px solid var(--border-color);
     border-radius: 12px;
     padding: 10px 14px;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
     font-size: 0.82rem;
 }
 .wf-node {
@@ -115,17 +139,35 @@ body, .gradio-container {
     border-radius: 8px;
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
-    color: var(--text-secondary);
+    color: #CBD5E1 !important;
     font-weight: 600;
 }
-.wf-node.running { border-color: var(--accent); color: #FDBA74; }
-.wf-node.completed { border-color: var(--success); color: #86EFAC; }
-.wf-node.failed { border-color: var(--error); color: #FCA5A5; }
-.wf-arrow { color: var(--text-secondary); font-weight: 700; }
-.wf-loop {
-    margin-left: auto;
-    color: var(--text-secondary);
-    font-size: 0.78rem;
+.wf-node.running { border-color: var(--accent); color: #FDBA74 !important; }
+.wf-node.completed { border-color: var(--success); color: #86EFAC !important; }
+.wf-node.failed { border-color: var(--error); color: #FCA5A5 !important; }
+.wf-arrow, .wf-loop { color: #CBD5E1 !important; }
+.wf-loop { margin-left: auto; font-size: 0.78rem; }
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+}
+.stat-card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 8px 10px;
+}
+.stat-label {
+    font-size: 0.72rem;
+    color: var(--text-secondary) !important;
+    margin-bottom: 2px;
+}
+.stat-value {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text-primary) !important;
 }
 .panel-box {
     background: var(--bg-card) !important;
@@ -143,14 +185,40 @@ body, .gradio-container {
     border-color: var(--border-color) !important;
 }
 .panel-box label span,
+.panel-box .label-wrap,
+.panel-box .label-wrap span,
+.panel-box .label-wrap svg,
 .panel-box .prose,
 .panel-box .prose *,
 .panel-box .markdown-text,
 .panel-box .markdown-text *,
 .panel-box button[role="tab"] {
     color: var(--text-primary) !important;
+    fill: var(--text-primary) !important;
 }
 .panel-box .prose a { color: #38BDF8 !important; }
+.reader-pane .prose {
+    max-width: 78ch;
+    line-height: 1.7;
+    padding: 6px 4px;
+}
+.panel-box fieldset label,
+.panel-box .wrap > label {
+    background: var(--bg-secondary) !important;
+    border: 1px solid var(--border-color) !important;
+    color: var(--text-primary) !important;
+}
+.panel-box fieldset label.selected,
+.panel-box .wrap > label.selected {
+    border-color: var(--accent) !important;
+    background: rgba(249, 115, 22, 0.18) !important;
+}
+.panel-box textarea::placeholder { color: var(--text-secondary) !important; }
+.panel-box table.samples td {
+    background: var(--bg-secondary) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-color) !important;
+}
 .char-counter {
     color: var(--text-secondary) !important;
     font-size: 0.80rem !important;
@@ -165,42 +233,13 @@ button.primary {
 }
 @media (max-width: 1024px) {
     .pipeline-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
     .pipeline-grid { grid-template-columns: 1fr; }
+    .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .wf-loop { margin-left: 0; width: 100%; }
 }
-
-.status-badge, .wf-node, .wf-arrow, .wf-loop {
-    color: #CBD5E1 !important;
-}
-.panel-box .label-wrap,
-.panel-box .label-wrap span,
-.panel-box .label-wrap svg {
-    color: #F8FAFC !important;
-    fill: #F8FAFC !important;
-}
-.panel-box fieldset label,
-.panel-box .wrap > label {
-    background: #1B2740 !important;
-    border: 1px solid #293650 !important;
-    color: #F8FAFC !important;
-}
-.panel-box fieldset label.selected,
-.panel-box .wrap > label.selected {
-    border-color: #F97316 !important;
-    background: rgba(249, 115, 22, 0.18) !important;
-}
-.panel-box textarea::placeholder {
-    color: #94A3B8 !important;
-}
-.panel-box .gallery button,
-.panel-box table.samples td {
-    background: #1B2740 !important;
-    color: #F8FAFC !important;
-    border-color: #293650 !important;
-}
-
 </style>
 """
 
@@ -246,6 +285,10 @@ def _render_workflow_html(
     )
 
 
+def _on_mode_change(mode: str) -> tuple[Any, str]:
+    return gr.update(visible=(mode != "Web")), render_hero_html(mode)
+
+
 def _toggle_pdf_visibility(mode: str) -> Any:
     return gr.update(visible=(mode != "Web"))
 
@@ -255,18 +298,7 @@ def _count_chars(text: str) -> str:
 
 
 def _write_report_file(markdown_text: str) -> str | None:
-    if not markdown_text or not markdown_text.strip():
-        return None
-    tmp = tempfile.NamedTemporaryFile(
-        mode="w",
-        suffix=".md",
-        prefix="research_report_",
-        delete=False,
-        encoding="utf-8",
-    )
-    tmp.write(markdown_text)
-    tmp.close()
-    return tmp.name
+    return write_report_markdown_file(markdown_text)
 
 
 def _extract_pdf_paths(pdf_files: list[Any] | None) -> list[Path]:
@@ -307,10 +339,6 @@ def _format_activity(state: dict[str, Any]) -> str:
             f"- **Verifier**: sufficient=`{verification.is_sufficient}`, "
             f"confidence=`{verification.confidence:.2f}`"
         )
-        if verification.security_flags:
-            lines.append(f"- **Security Flags**: {len(verification.security_flags)}")
-            for flag in verification.security_flags:
-                lines.append(f"  - {flag}")
     if state.get("error"):
         lines.append(f"- **Error**: {state['error']}")
     return "\n".join(lines)
@@ -378,14 +406,84 @@ def execute_research_query(
     return activity_md, report_md, citations_md
 
 
+def _summarize_node_event(
+    node_name: str,
+    state: dict[str, Any],
+    mode: str,
+    duration_s: float,
+) -> dict[str, Any]:
+    status = "Failed" if state.get("error") else "Completed"
+    if node_name == "planner":
+        plan = state.get("plan")
+        out = f"{len(plan.subtasks)} subtasks planned" if plan else "No plan"
+        return {
+            "agent": "Planner Agent",
+            "status": status,
+            "duration_s": duration_s,
+            "tool": "Gemini Structured Output",
+            "input_summary": f"Query: {state.get('query', '')[:80]}",
+            "output_summary": out,
+        }
+    if node_name == "researcher":
+        findings = state.get("findings")
+        count = len(findings.evidence) if findings else 0
+        tool = {"Web": "Tavily Web Search", "PDF": "Hybrid FAISS + BM25"}.get(
+            mode, "Tavily + Hybrid FAISS/BM25"
+        )
+        return {
+            "agent": f"Research Agent (Loop {state.get('loop_count', 1)})",
+            "status": status,
+            "duration_s": duration_s,
+            "tool": tool,
+            "input_summary": f"{len(state['plan'].subtasks)} subtasks"
+            if state.get("plan")
+            else "Plan",
+            "output_summary": f"{count} unique sources collected",
+        }
+    if node_name == "verifier":
+        ver = state.get("verification")
+        out = (
+            f"sufficient={ver.is_sufficient}, confidence={ver.confidence:.0%}, "
+            f"claims={len(ver.verified_claims)}"
+            if ver
+            else "No verification"
+        )
+        return {
+            "agent": "Verification Agent",
+            "status": status,
+            "duration_s": duration_s,
+            "tool": "Claim Grounding + Injection Scanner",
+            "input_summary": f"{len(state['findings'].evidence)} sources"
+            if state.get("findings")
+            else "Findings",
+            "output_summary": out,
+        }
+    report = state.get("report")
+    out = (
+        f"{len(report.sections)} sections, {len(report.citations)} verified citations"
+        if report
+        else "No report"
+    )
+    return {
+        "agent": "Report Writer Agent",
+        "status": status,
+        "duration_s": duration_s,
+        "tool": "Gemini Report Synthesizer",
+        "input_summary": "Verified claims & sources",
+        "output_summary": out,
+    }
+
+
 def stream_research_query(
     query: str,
     mode: str = "Web",
     pdf_files: list[Any] | None = None,
     max_loops: int = 2,
-) -> Iterator[tuple[str, str, str, str, str, str, Any]]:
-    """Stream live agent status, workflow state, report, and export path."""
+) -> Iterator[tuple[str, str, str, str, str, str, str, Any, Any, Any]]:
+    """Stream real pipeline states, stats, timeline, report, citations, exports, and Stop state."""
     max_l = int(max_loops)
+    run_start = time.perf_counter()
+    timeline: list[dict[str, Any]] = []
     statuses: dict[str, tuple[str, str]] = {
         "planner": ("waiting", "Waiting"),
         "researcher": ("waiting", "Waiting"),
@@ -398,11 +496,14 @@ def stream_research_query(
         yield (
             _render_pipeline_html(statuses),
             _render_workflow_html(statuses, 0, max_l),
+            render_stats_html(),
             msg,
             msg,
             "",
             "",
             None,
+            None,
+            gr.update(interactive=False),
         )
         return
 
@@ -412,11 +513,14 @@ def stream_research_query(
             yield (
                 _render_pipeline_html(statuses),
                 _render_workflow_html(statuses, 0, max_l),
+                render_stats_html(duration_seconds=time.perf_counter() - run_start),
                 "### Preparing PDF Index\nExtracting pages and building FAISS + BM25 index.",
                 "Indexing uploaded PDF(s)...",
                 "",
                 "",
                 None,
+                None,
+                gr.update(interactive=True),
             )
 
         active_search, err = _resolve_search_fn(mode, pdf_files, search_fn=None)
@@ -425,11 +529,14 @@ def stream_research_query(
             yield (
                 _render_pipeline_html(statuses),
                 _render_workflow_html(statuses, 0, max_l),
+                render_stats_html(duration_seconds=time.perf_counter() - run_start),
                 err or "Setup error.",
                 err or "",
                 "",
                 "",
                 None,
+                None,
+                gr.update(interactive=False),
             )
             return
 
@@ -438,20 +545,29 @@ def stream_research_query(
         yield (
             _render_pipeline_html(statuses),
             _render_workflow_html(statuses, 0, max_l),
+            render_stats_html(duration_seconds=time.perf_counter() - run_start),
             "### Running Planner Agent...",
             "Decomposing research question...",
             "",
             "",
             None,
+            None,
+            gr.update(interactive=True),
         )
 
         app = build_workflow(search_fn=active_search)
         state: dict[str, Any] = dict(create_initial_state(query=query, max_loops=max_l))
+        node_start = time.perf_counter()
 
         for update in app.stream(state):
             for node_name, node_output in update.items():
+                elapsed_node = time.perf_counter() - node_start
+                node_start = time.perf_counter()
                 if isinstance(node_output, dict):
                     state.update(node_output)
+
+                timeline.append(_summarize_node_event(node_name, state, mode, elapsed_node))
+
                 if state.get("error"):
                     statuses[node_name] = ("failed", "Failed")
                 elif node_name == "planner":
@@ -464,10 +580,13 @@ def stream_research_query(
                 elif node_name == "verifier":
                     ver = state.get("verification")
                     if ver and ver.is_sufficient:
-                        statuses["verifier"] = ("completed", f"Completed · {ver.confidence:.0%}")
+                        statuses["verifier"] = (
+                            "completed",
+                            f"Completed · {ver.confidence:.0%} confidence",
+                        )
                         statuses["writer"] = ("running", "Running")
                     elif state.get("loop_count", 0) < max_l:
-                        statuses["verifier"] = ("completed", "Completed · Needs more data")
+                        statuses["verifier"] = ("completed", "Completed · Retrying")
                         statuses["researcher"] = ("running", "Running · Retry")
                     else:
                         statuses["verifier"] = ("completed", "Completed · Max loops")
@@ -476,20 +595,28 @@ def stream_research_query(
                     statuses["writer"] = ("completed", "Completed")
 
                 report = state.get("report")
+                is_finished = node_name == "writer" or bool(state.get("error"))
                 report_md = (
-                    format_report_markdown(report)
+                    format_reader_markdown(report)
                     if report is not None
                     else f"Executing `{node_name}`..."
                 )
-                export_path = _write_report_file(report_md) if report is not None else None
+                plain_md = format_report_markdown(report) if report is not None else ""
+                md_file = write_report_markdown_file(plain_md) if report is not None else None
+                pdf_file = write_report_pdf_file(plain_md) if report is not None else None
+                total_elapsed = time.perf_counter() - run_start
+
                 yield (
                     _render_pipeline_html(statuses),
                     _render_workflow_html(statuses, state.get("loop_count", 0), max_l),
-                    _format_activity(state),
+                    render_stats_html(state, total_elapsed, plain_md),
+                    format_execution_timeline(timeline, state),
                     report_md,
-                    _format_citations(state),
-                    report_md if report is not None else "",
-                    export_path,
+                    format_interactive_citations(state),
+                    plain_md,
+                    md_file,
+                    pdf_file,
+                    gr.update(interactive=not is_finished),
                 )
     except Exception as exc:
         error_text = f"### Execution Error\n`{type(exc).__name__}: {exc}`"
@@ -497,16 +624,19 @@ def stream_research_query(
         yield (
             _render_pipeline_html(statuses),
             _render_workflow_html(statuses, 0, max_l),
+            render_stats_html(duration_seconds=time.perf_counter() - run_start),
             error_text,
             error_text,
             "",
             "",
             None,
+            None,
+            gr.update(interactive=False),
         )
 
 
 def build_gradio_app() -> gr.Blocks:
-    """Create the upgraded dark-theme Gradio SaaS dashboard."""
+    """Create the Phase 2 Gradio SaaS dashboard."""
     initial_statuses = {
         "planner": ("ready", "Ready"),
         "researcher": ("ready", "Ready"),
@@ -516,16 +646,10 @@ def build_gradio_app() -> gr.Blocks:
 
     with gr.Blocks(title="Multi-Agent Research Assistant") as demo:
         gr.HTML(DASHBOARD_CSS)
-        gr.HTML(
-            '<div class="hero-banner">'
-            '<div class="hero-title">Multi-Agent Research Assistant</div>'
-            '<div class="hero-sub">LangGraph Orchestration · Gemini Structured Outputs · '
-            "Tavily Web Search · Hybrid FAISS + BM25 PDF Retrieval</div>"
-            "</div>"
-        )
-
+        hero_header = gr.HTML(value=render_hero_html("Web"))
         pipeline_status = gr.HTML(value=_render_pipeline_html(initial_statuses))
         workflow_status = gr.HTML(value=_render_workflow_html(initial_statuses, 0, 2))
+        stats_panel = gr.HTML(value=render_stats_html())
 
         with gr.Row():
             with gr.Column(scale=4, elem_classes=["panel-box"]):
@@ -557,7 +681,12 @@ def build_gradio_app() -> gr.Blocks:
                     )
                 with gr.Row():
                     run_btn = gr.Button("Run Research", variant="primary", scale=3)
-                    stop_btn = gr.Button("Stop Research", variant="stop", scale=1)
+                    stop_btn = gr.Button(
+                        "Stop Research",
+                        variant="stop",
+                        scale=1,
+                        interactive=False,
+                    )
 
                 gr.Examples(
                     examples=[
@@ -568,7 +697,7 @@ def build_gradio_app() -> gr.Blocks:
                     inputs=[query_input],
                 )
 
-            with gr.Column(scale=8, elem_classes=["panel-box"]):
+            with gr.Column(scale=8, elem_classes=["panel-box", "reader-pane"]):
                 with gr.Tabs():
                     with gr.Tab("Final Research Report"):
                         report_output = gr.Markdown(
@@ -576,15 +705,17 @@ def build_gradio_app() -> gr.Blocks:
                         )
                     with gr.Tab("Agent Activity & Security"):
                         activity_output = gr.Markdown(
-                            value="*Live subtasks, loop counts, and prompt-injection checks.*"
+                            value="*Live agent timeline, tool calls, and security audit.*"
                         )
                     with gr.Tab("Source Citations"):
                         citations_output = gr.Markdown(
-                            value="*Verified URLs and PDF page references.*"
+                            value="*Verified sources, snippets, and grounding status.*"
                         )
 
                 with gr.Accordion("Export & Copy Report", open=False):
-                    download_btn = gr.DownloadButton(label="Download Report (.md)")
+                    with gr.Row():
+                        download_md_btn = gr.DownloadButton(label="Download Markdown (.md)")
+                        download_pdf_btn = gr.DownloadButton(label="Download PDF (.pdf)")
                     raw_markdown = gr.Code(
                         label="Copy Markdown",
                         language="markdown",
@@ -592,7 +723,11 @@ def build_gradio_app() -> gr.Blocks:
                     )
 
         query_input.change(fn=_count_chars, inputs=[query_input], outputs=[char_count])
-        mode_input.change(fn=_toggle_pdf_visibility, inputs=[mode_input], outputs=[pdf_input])
+        mode_input.change(
+            fn=_on_mode_change,
+            inputs=[mode_input],
+            outputs=[pdf_input, hero_header],
+        )
 
         run_event = run_btn.click(
             fn=stream_research_query,
@@ -600,15 +735,22 @@ def build_gradio_app() -> gr.Blocks:
             outputs=[
                 pipeline_status,
                 workflow_status,
+                stats_panel,
                 activity_output,
                 report_output,
                 citations_output,
                 raw_markdown,
-                download_btn,
+                download_md_btn,
+                download_pdf_btn,
+                stop_btn,
             ],
         )
-        run_event.then(fn=lambda: "", inputs=None, outputs=[query_input])
-        stop_btn.click(fn=None, inputs=None, outputs=None, cancels=[run_event])
+        stop_btn.click(
+            fn=lambda: gr.update(interactive=False),
+            inputs=None,
+            outputs=[stop_btn],
+            cancels=[run_event],
+        )
 
     return demo
 
