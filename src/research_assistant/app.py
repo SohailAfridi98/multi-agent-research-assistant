@@ -240,6 +240,22 @@ button.primary {
     .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .wf-loop { margin-left: 0; width: 100%; }
 }
+
+.panel-box .prose code,
+.panel-box .markdown-text code,
+.panel-box pre {
+    background: #1B2740 !important;
+    color: #FDBA74 !important;
+    border: 1px solid #293650 !important;
+    border-radius: 6px !important;
+    padding: 1px 6px !important;
+}
+.panel-box button[role="tab"]:hover,
+.panel-box button[role="tab"][aria-selected="true"] {
+    background: #1B2740 !important;
+    color: #F8FAFC !important;
+}
+
 </style>
 """
 
