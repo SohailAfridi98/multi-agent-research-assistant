@@ -67,6 +67,7 @@ def _run_config_once(
     run_index: int = 1,
     input_rate_per_1m: float = 0.0,
     output_rate_per_1m: float = 0.0,
+    use_semantic_matching: bool = False,
 ) -> RunMetrics:
     start = time.perf_counter()
     try:
@@ -134,7 +135,9 @@ def _run_config_once(
     in_tok, out_tok = estimate_workflow_tokens(
         sample.query, plan, findings, verification, report_text
     )
-    prec, rec = compute_verification_precision_recall(sample.labeled_claims, verification)
+    prec, rec = compute_verification_precision_recall(
+        sample.labeled_claims, verification, use_semantic=use_semantic_matching
+    )
     contradiction_hit = bool(verification is not None and len(verification.contradictions) > 0)
 
     return RunMetrics(
@@ -208,6 +211,7 @@ def run_checkpointed_benchmark(
     delay_seconds: float = 0.0,
     input_rate_per_1m: float = 0.0,
     output_rate_per_1m: float = 0.0,
+    use_semantic_matching: bool = False,
 ) -> tuple[list[RunMetrics], dict[str, dict[str, float]]]:
     """Run all configs over samples x num_runs with optional checkpointing and resume."""
     if not samples:
@@ -241,6 +245,7 @@ def run_checkpointed_benchmark(
                     run_index=run_idx,
                     input_rate_per_1m=input_rate_per_1m,
                     output_rate_per_1m=output_rate_per_1m,
+                    use_semantic_matching=use_semantic_matching,
                 )
                 all_runs.append(metric)
                 if checkpoint_path is not None:

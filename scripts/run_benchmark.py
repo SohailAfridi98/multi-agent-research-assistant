@@ -111,6 +111,7 @@ def main() -> None:
         delay_seconds=args.delay,
         input_rate_per_1m=args.input_rate,
         output_rate_per_1m=args.output_rate,
+        use_semantic_matching=True,
     )
 
     export_runs_csv(runs, args.csv_out)

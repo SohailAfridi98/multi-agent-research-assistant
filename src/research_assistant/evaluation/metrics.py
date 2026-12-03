@@ -4,9 +4,11 @@ import json
 import math
 import re
 import statistics
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 from pydantic import BaseModel, Field
 
 from research_assistant.schemas.evidence import VerificationResult
@@ -178,10 +180,30 @@ def _token_overlap(a: str, b: str) -> float:
     return len(tokens_a & tokens_b) / len(tokens_a | tokens_b)
 
 
+def _semantic_similarity_matrix(
+    left: list[str],
+    right: list[str],
+    embed_fn: Callable[[list[str]], np.ndarray] | None = None,
+) -> np.ndarray:
+    if embed_fn is None:
+        from research_assistant.tools.retrieval import _default_embed_fn
+
+        embed_fn = _default_embed_fn()
+    vecs_l = np.asarray(embed_fn(left), dtype=np.float32)
+    vecs_r = np.asarray(embed_fn(right), dtype=np.float32)
+    norms_l = np.where(np.linalg.norm(vecs_l, axis=1, keepdims=True) == 0, 1.0,
+                       np.linalg.norm(vecs_l, axis=1, keepdims=True))
+    norms_r = np.where(np.linalg.norm(vecs_r, axis=1, keepdims=True) == 0, 1.0,
+                       np.linalg.norm(vecs_r, axis=1, keepdims=True))
+    return (vecs_l / norms_l) @ (vecs_r / norms_r).T
+
+
 def compute_verification_precision_recall(
     labeled_claims: list[LabeledClaim],
     verification: VerificationResult | None,
-    threshold: float = 0.45,
+    threshold: float | None = None,
+    use_semantic: bool = False,
+    embed_fn: Callable[[list[str]], np.ndarray] | None = None,
 ) -> tuple[float | None, float | None]:
     """Compare supported claims against independent ground-truth labeled_claims."""
     if not labeled_claims:
@@ -195,18 +217,37 @@ def compute_verification_precision_recall(
         else []
     )
 
-    tp = sum(
-        1
-        for gt in supported_gt
-        if any(_token_overlap(gt, pred) >= threshold for pred in predicted_supported)
-    )
-    fp = sum(
-        1
-        for neg in negative_gt
-        if any(_token_overlap(neg, pred) >= threshold for pred in predicted_supported)
-    )
-    fn = len(supported_gt) - tp
+    if not predicted_supported:
+        return 0.0, 0.0
 
+    cutoff = threshold if threshold is not None else (0.72 if use_semantic else 0.45)
+
+    if use_semantic:
+        gt_all = [*supported_gt, *negative_gt]
+        sim = _semantic_similarity_matrix(gt_all, predicted_supported, embed_fn=embed_fn)
+        tp = sum(
+            1
+            for i in range(len(supported_gt))
+            if float(np.max(sim[i])) >= cutoff
+        )
+        fp = sum(
+            1
+            for j in range(len(supported_gt), len(gt_all))
+            if float(np.max(sim[j])) >= cutoff
+        )
+    else:
+        tp = sum(
+            1
+            for gt in supported_gt
+            if any(_token_overlap(gt, pred) >= cutoff for pred in predicted_supported)
+        )
+        fp = sum(
+            1
+            for neg in negative_gt
+            if any(_token_overlap(neg, pred) >= cutoff for pred in predicted_supported)
+        )
+
+    fn = len(supported_gt) - tp
     precision = round(tp / (tp + fp), 4) if (tp + fp) > 0 else 0.0
     recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else 0.0
     return precision, recall
