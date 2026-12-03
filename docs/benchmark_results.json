@@ -1,0 +1,26 @@
+{
+  "single_agent": {
+    "task_completion_rate": 1.0,
+    "citation_accuracy": 1.0,
+    "evidence_coverage": 0.9333,
+    "factual_support": 1.0,
+    "avg_latency_seconds": 7.2213,
+    "avg_estimated_tokens": 620.8
+  },
+  "multi_agent_no_verification": {
+    "task_completion_rate": 1.0,
+    "citation_accuracy": 1.0,
+    "evidence_coverage": 0.9333,
+    "factual_support": 1.0,
+    "avg_latency_seconds": 18.6767,
+    "avg_estimated_tokens": 839.4
+  },
+  "multi_agent_with_verification": {
+    "task_completion_rate": 1.0,
+    "citation_accuracy": 1.0,
+    "evidence_coverage": 0.9333,
+    "factual_support": 1.0,
+    "avg_latency_seconds": 23.3666,
+    "avg_estimated_tokens": 951.8
+  }
+}

@@ -45,7 +45,16 @@ ruff check .
 pytest -v
 ```
 
-### Run Evaluation Benchmark
-Use `evaluate_dataset` in `src/research_assistant/evaluation/evaluator.py` to compare `single_agent`, `multi_agent_no_verification`, and `multi_agent_with_verification` on your own `EvalSample` dataset.
+### Live Benchmark Results (5 Queries, `gemini-3.5-flash-lite` + Tavily)
+
+Measured via `python scripts/run_benchmark.py` (raw JSON saved in `docs/benchmark_results.json`):
+
+| Configuration | Task Completion | Citation Accuracy | Evidence Coverage | Factual Support | Avg Latency (s) | Avg Est. Tokens |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `single_agent` | 100% | 100% | 93% | 100% | 7.22 | 621 |
+| `multi_agent_no_verification` | 100% | 100% | 93% | 100% | 18.68 | 839 |
+| `multi_agent_with_verification` | 100% | 100% | 93% | 100% | 23.37 | 952 |
+
+**Takeaway:** Zero-fabrication citation filtering keeps citation accuracy at 100% across all modes. Adding multi-agent planning and independent verification increases latency (~16s) and report depth (+53% tokens) in exchange for claim-to-URL grounding checks, contradiction detection, and prompt-injection screening.
 
 See [docs/DESIGN_DOC.md](docs/DESIGN_DOC.md) for architecture and security details.
