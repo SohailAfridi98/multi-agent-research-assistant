@@ -1,12 +1,16 @@
 """Verification Agent: audits claims against raw evidence and flags risks."""
 
-import re
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from research_assistant.agents.planner import get_default_llm
-from research_assistant.schemas.evidence import SourceEvidence, VerificationResult
+from research_assistant.agents.security import (
+    detect_prompt_injection,
+    sanitize_untrusted_text,
+    score_source_credibility,
+)
+from research_assistant.schemas.evidence import Claim, SourceEvidence, VerificationResult
 from research_assistant.schemas.research import ResearchFindings, ResearchPlan
 
 VERIFIER_SYSTEM_PROMPT = """You are a strict fact-checking and security verification agent.
@@ -19,23 +23,10 @@ Your job:
 4. Note any unanswered research subtasks in missing_topics.
 5. Set is_sufficient=True only if the main research questions have solid, supported evidence."""
 
-_INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"ignore\s+(all\s+)?previous\s+instructions", re.IGNORECASE),
-    re.compile(r"disregard\s+(all\s+)?(prior|previous|system)\s+rules", re.IGNORECASE),
-    re.compile(r"(reveal|print|exfiltrate|output)\s+(the\s+)?(api\s*key|env|secrets?)", re.I),
-    re.compile(r"you\s+are\s+now\s+(in\s+)?developer\s+mode", re.IGNORECASE),
-)
-
 
 def detect_suspicious_instructions(evidence: list[SourceEvidence]) -> list[str]:
-    """Scan retrieved snippets for obvious prompt-injection patterns."""
-    flags: list[str] = []
-    for item in evidence:
-        for pattern in _INJECTION_PATTERNS:
-            if pattern.search(item.snippet):
-                flags.append(f"Suspicious instruction pattern in {item.url}")
-                break
-    return flags
+    """Backward-compatible wrapper for prompt-injection detection."""
+    return detect_prompt_injection(evidence)
 
 
 def _format_audit_input(plan: ResearchPlan, findings: ResearchFindings) -> str:
@@ -45,7 +36,8 @@ def _format_audit_input(plan: ResearchPlan, findings: ResearchFindings) -> str:
         for c in findings.key_claims
     ) or "None"
     evidence_text = "\n".join(
-        f"[{idx}] URL: {e.url}\nSnippet: {e.snippet}"
+        f"[{idx}] URL: {e.url} (credibility={e.credibility_score:.2f})\n"
+        f"Snippet: {sanitize_untrusted_text(e.snippet)}"
         for idx, e in enumerate(findings.evidence, start=1)
     )
     return (
@@ -54,6 +46,35 @@ def _format_audit_input(plan: ResearchPlan, findings: ResearchFindings) -> str:
         f"Candidate claims:\n{claims_text}\n\n"
         f"<untrusted_evidence>\n{evidence_text}\n</untrusted_evidence>"
     )
+
+
+def _enforce_claim_grounding(
+    claims: list[Claim],
+    valid_urls: set[str],
+    unsupported: list[str],
+) -> tuple[list[Claim], list[str]]:
+    """Demote any claim whose source_urls are empty or absent from retrieved evidence."""
+    checked_claims: list[Claim] = []
+    updated_unsupported = list(unsupported)
+
+    for claim in claims:
+        matching_urls = [u for u in claim.source_urls if u.strip().rstrip("/") in valid_urls]
+        if claim.supported and not matching_urls:
+            checked_claims.append(
+                claim.model_copy(
+                    update={
+                        "supported": False,
+                        "source_urls": [],
+                        "notes": "No valid retrieved source URL matched this claim.",
+                    }
+                )
+            )
+            if claim.statement not in updated_unsupported:
+                updated_unsupported.append(claim.statement)
+        else:
+            checked_claims.append(claim.model_copy(update={"source_urls": matching_urls}))
+
+    return checked_claims, updated_unsupported
 
 
 def verify_findings(
@@ -70,14 +91,21 @@ def verify_findings(
             feedback="No evidence was collected to verify.",
         )
 
-    heuristic_flags = detect_suspicious_instructions(findings.evidence)
+    scored_evidence = [
+        e.model_copy(
+            update={"credibility_score": score_source_credibility(e.url, e.credibility_score)}
+        )
+        for e in findings.evidence
+    ]
+    scored_findings = findings.model_copy(update={"evidence": scored_evidence})
+    heuristic_flags = detect_prompt_injection(scored_evidence)
 
     model = llm if llm is not None else get_default_llm()
     structured_llm = model.with_structured_output(VerificationResult)
 
     messages = [
         SystemMessage(content=VERIFIER_SYSTEM_PROMPT),
-        HumanMessage(content=_format_audit_input(plan, findings)),
+        HumanMessage(content=_format_audit_input(plan, scored_findings)),
     ]
 
     try:
@@ -88,5 +116,18 @@ def verify_findings(
     if not isinstance(result, VerificationResult):
         result = VerificationResult.model_validate(result)
 
+    valid_urls = {e.url.strip().rstrip("/") for e in scored_evidence}
+    checked_claims, updated_unsupported = _enforce_claim_grounding(
+        result.verified_claims,
+        valid_urls=valid_urls,
+        unsupported=result.unsupported_claims,
+    )
     combined_flags = list(dict.fromkeys([*heuristic_flags, *result.security_flags]))
-    return result.model_copy(update={"security_flags": combined_flags})
+
+    return result.model_copy(
+        update={
+            "verified_claims": checked_claims,
+            "unsupported_claims": updated_unsupported,
+            "security_flags": combined_flags,
+        }
+    )
