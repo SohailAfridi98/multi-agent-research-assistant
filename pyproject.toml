@@ -19,6 +19,7 @@ dependencies = [
     "rank-bm25>=0.2.2",
     "sentence-transformers>=3.0.0",
     "numpy>=1.26.0",
+    "gradio>=4.40.0",
 ]
 
 [project.optional-dependencies]
