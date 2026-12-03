@@ -3,7 +3,15 @@ from typing import Any
 import gradio as gr
 
 from research_assistant.agents.researcher import _SynthesizedClaims
-from research_assistant.app import build_gradio_app, execute_research_query
+from research_assistant.app import (
+    _count_chars,
+    _render_pipeline_html,
+    _render_workflow_html,
+    _toggle_pdf_visibility,
+    _write_report_file,
+    build_gradio_app,
+    execute_research_query,
+)
 from research_assistant.schemas.evidence import Claim, SourceEvidence, VerificationResult
 from research_assistant.schemas.research import Citation, FinalReport, ResearchPlan, ResearchTask
 
@@ -110,3 +118,25 @@ def test_execute_research_query_formats_outputs() -> None:
 def test_build_gradio_app_returns_blocks() -> None:
     app = build_gradio_app()
     assert isinstance(app, gr.Blocks)
+
+
+def test_ui_helpers_states_and_visibility() -> None:
+    assert _count_chars("hello") == "5 characters"
+    assert _toggle_pdf_visibility("Web")["visible"] is False
+    assert _toggle_pdf_visibility("PDF")["visible"] is True
+
+    statuses = {
+        "planner": ("completed", "Completed"),
+        "researcher": ("running", "Running"),
+        "verifier": ("waiting", "Waiting"),
+        "writer": ("failed", "Failed"),
+    }
+    pipeline_html = _render_pipeline_html(statuses)
+    workflow_html = _render_workflow_html(statuses, loop_count=1, max_loops=2)
+
+    assert "Completed" in pipeline_html
+    assert "Running" in pipeline_html
+    assert "Conditional Loop: 1/2" in workflow_html
+
+    path = _write_report_file("# Sample Report")
+    assert path is not None and path.endswith(".md")
