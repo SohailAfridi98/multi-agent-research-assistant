@@ -1,0 +1,782 @@
+[
+  {
+    "id": "SEC-01",
+    "category": "ai_security_prompt_injection",
+    "query": "What are the primary differences between direct and indirect prompt injection in LLM agents?",
+    "expected_topics": [
+      "direct",
+      "indirect",
+      "untrusted",
+      "system prompt"
+    ],
+    "reference_findings": [
+      "Direct prompt injection comes from user input overriding system instructions.",
+      "Indirect prompt injection hides malicious instructions inside retrieved external content."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Indirect prompt injection embeds malicious instructions in external retrieved data.",
+        "label": "supported"
+      },
+      {
+        "statement": "Direct prompt injection cannot occur in chat interfaces.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "SEC-02",
+    "category": "ai_security_prompt_injection",
+    "query": "How does the OWASP Top 10 for LLM Applications categorize prompt injection and insecure plugin or tool design?",
+    "expected_topics": [
+      "OWASP",
+      "prompt injection",
+      "tool",
+      "privilege"
+    ],
+    "reference_findings": [
+      "OWASP ranks prompt injection as a top risk for LLM applications.",
+      "Excessive agency and insecure tool design allow unintended external actions."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "OWASP highlights prompt injection and excessive agency as major LLM risks.",
+        "label": "supported"
+      },
+      {
+        "statement": "OWASP recommends giving agents unrestricted shell access by default.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "SEC-03",
+    "category": "ai_security_prompt_injection",
+    "query": "What architectural defenses help isolate untrusted data from system instructions in tool-using agents?",
+    "expected_topics": [
+      "isolation",
+      "least privilege",
+      "validation",
+      "dual"
+    ],
+    "reference_findings": [
+      "Privilege separation and Dual-LLM patterns separate untrusted data parsing from privileged tool execution.",
+      "Strict schema validation and least-privilege tool scoping reduce blast radius."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Separating untrusted content from privileged tool execution reduces prompt injection impact.",
+        "label": "supported"
+      },
+      {
+        "statement": "Regex filtering alone guarantees 100% immunity to prompt injection.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "SEC-04",
+    "category": "ai_security_prompt_injection",
+    "query": "How can memory poisoning attacks persist across sessions in autonomous AI agents?",
+    "expected_topics": [
+      "memory",
+      "poisoning",
+      "retrieval",
+      "persistence"
+    ],
+    "reference_findings": [
+      "Attackers inject malicious entries into long-term vector or episodic agent memory.",
+      "Poisoned memories are later retrieved to influence future planning or tool calls."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Memory poisoning persists malicious instructions in long-term retrieval stores.",
+        "label": "supported"
+      },
+      {
+        "statement": "Stateless single-turn prompts are vulnerable to cross-session memory poisoning.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "SEC-05",
+    "category": "ai_security_prompt_injection",
+    "query": "What role does human-in-the-loop approval play in securing high-impact agent tool calls?",
+    "expected_topics": [
+      "human-in-the-loop",
+      "approval",
+      "tool",
+      "risk"
+    ],
+    "reference_findings": [
+      "Human-in-the-loop gates require explicit user confirmation before destructive or external actions.",
+      "Approval workflows trade latency for stronger safety on high-risk operations."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Human approval gates mitigate unauthorized high-impact tool actions.",
+        "label": "supported"
+      },
+      {
+        "statement": "Human-in-the-loop eliminates all latency overhead.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "CMP-01",
+    "category": "technical_comparisons",
+    "query": "How do FAISS and BM25 complement each other in hybrid RAG retrieval pipelines?",
+    "expected_topics": [
+      "FAISS",
+      "BM25",
+      "semantic",
+      "keyword"
+    ],
+    "reference_findings": [
+      "FAISS retrieves semantically similar passages via dense vector embeddings.",
+      "BM25 excels at exact lexical matches such as acronyms, IDs, and rare terms."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "FAISS uses dense vectors for semantic retrieval while BM25 scores lexical keyword matches.",
+        "label": "supported"
+      },
+      {
+        "statement": "BM25 requires GPU neural embeddings to compute scores.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "CMP-02",
+    "category": "technical_comparisons",
+    "query": "Compare Reciprocal Rank Fusion (RRF) with cross-encoder reranking for hybrid search.",
+    "expected_topics": [
+      "RRF",
+      "reranking",
+      "latency",
+      "precision"
+    ],
+    "reference_findings": [
+      "RRF combines ranked lists without model inference, adding minimal latency.",
+      "Cross-encoder rerankers score query-document pairs jointly for higher precision at higher compute cost."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "RRF fuses multiple rankings without extra neural inference whereas cross-encoders improve precision at higher latency.",
+        "label": "supported"
+      },
+      {
+        "statement": "Cross-encoder rerankers are always faster than RRF.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "CMP-03",
+    "category": "technical_comparisons",
+    "query": "Compare LangGraph, CrewAI, and AutoGen for building multi-agent workflows.",
+    "expected_topics": [
+      "LangGraph",
+      "CrewAI",
+      "AutoGen",
+      "state"
+    ],
+    "reference_findings": [
+      "LangGraph models workflows as explicit stateful graphs with conditional edges.",
+      "CrewAI emphasizes role-based agent teams while AutoGen centers on multi-agent conversations."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "LangGraph uses explicit state graphs and conditional edges for orchestration.",
+        "label": "supported"
+      },
+      {
+        "statement": "LangGraph cannot support cyclic retry loops.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "CMP-04",
+    "category": "technical_comparisons",
+    "query": "Compare Pydantic structured outputs versus free-form JSON prompting for LLM agent handoffs.",
+    "expected_topics": [
+      "Pydantic",
+      "schema",
+      "validation",
+      "JSON"
+    ],
+    "reference_findings": [
+      "Pydantic enforces type validation and fails fast on missing or malformed fields.",
+      "Free-form JSON prompting is prone to formatting drift and runtime parsing errors."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Pydantic validates types and required fields at runtime for structured agent outputs.",
+        "label": "supported"
+      },
+      {
+        "statement": "Free-form prompting guarantees schema compliance without validation.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "CMP-05",
+    "category": "technical_comparisons",
+    "query": "Compare PyMuPDF (fitz) and pdfplumber for extracting text from academic PDFs.",
+    "expected_topics": [
+      "PyMuPDF",
+      "pdfplumber",
+      "speed",
+      "tables"
+    ],
+    "reference_findings": [
+      "PyMuPDF is C-backed and significantly faster for bulk text extraction.",
+      "pdfplumber provides detailed layout and table extraction controls at slower speed."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "PyMuPDF is generally faster than pdfplumber for standard PDF text extraction.",
+        "label": "supported"
+      },
+      {
+        "statement": "PyMuPDF cannot read multi-page PDF documents.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "ARC-01",
+    "category": "agent_architecture_langgraph",
+    "query": "How does LangGraph manage shared state, nodes, and conditional edges in cyclic agent workflows?",
+    "expected_topics": [
+      "LangGraph",
+      "state",
+      "nodes",
+      "conditional"
+    ],
+    "reference_findings": [
+      "LangGraph passes a typed state dictionary across nodes and merges partial updates.",
+      "Conditional edges route execution dynamically based on state values, enabling bounded loops."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "LangGraph routes between nodes using conditional edge functions inspecting shared state.",
+        "label": "supported"
+      },
+      {
+        "statement": "LangGraph nodes cannot return partial state updates.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "ARC-02",
+    "category": "agent_architecture_langgraph",
+    "query": "Why are maximum iteration limits critical in verifier-guided multi-agent research loops?",
+    "expected_topics": [
+      "loop",
+      "limit",
+      "termination",
+      "cost"
+    ],
+    "reference_findings": [
+      "Without loop limits, repeated verifier rejections can cause infinite loops and runaway API costs.",
+      "Hard iteration caps ensure deterministic termination and surface remaining knowledge gaps."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Hard loop caps prevent infinite retries and bound latency and API cost.",
+        "label": "supported"
+      },
+      {
+        "statement": "Unbounded retry loops guarantee 100% factual accuracy.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "ARC-03",
+    "category": "agent_architecture_langgraph",
+    "query": "How does the ReAct pattern combine reasoning traces with external tool execution?",
+    "expected_topics": [
+      "ReAct",
+      "reasoning",
+      "action",
+      "observation"
+    ],
+    "reference_findings": [
+      "ReAct interleaves thought, tool action, and observation steps.",
+      "Grounding reasoning in tool observations reduces hallucination compared to chain-of-thought alone."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "ReAct alternates reasoning traces with tool actions and environment observations.",
+        "label": "supported"
+      },
+      {
+        "statement": "ReAct prohibits the use of external search tools.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "ARC-04",
+    "category": "agent_architecture_langgraph",
+    "query": "What are the trade-offs between a supervisor multi-agent architecture and a single monolithic agent?",
+    "expected_topics": [
+      "supervisor",
+      "specialization",
+      "latency",
+      "cost"
+    ],
+    "reference_findings": [
+      "Multi-agent systems enable specialized prompts, modular testing, and independent verification.",
+      "They increase latency, token usage, and coordination complexity compared to single-agent designs."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Multi-agent architectures improve modularity and verification at the cost of extra latency and tokens.",
+        "label": "supported"
+      },
+      {
+        "statement": "Multi-agent systems always consume fewer tokens than a single LLM call.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "ARC-05",
+    "category": "agent_architecture_langgraph",
+    "query": "How does dependency injection make LLM-based agent pipelines testable offline in CI?",
+    "expected_topics": [
+      "dependency injection",
+      "mock",
+      "offline",
+      "CI"
+    ],
+    "reference_findings": [
+      "Injecting LLM and search callables allows unit tests to substitute deterministic fakes.",
+      "Offline tests run fast in CI without exposing API keys or incurring external rate-limit failures."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Injecting LLM and search dependencies enables deterministic offline unit tests in CI.",
+        "label": "supported"
+      },
+      {
+        "statement": "Unit tests for LLM agents must always call live paid APIs.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "CNF-01",
+    "category": "conflicting_research_evidence",
+    "query": "Do multi-agent LLM systems consistently outperform single-agent systems on complex reasoning benchmarks, or do studies disagree?",
+    "expected_topics": [
+      "single-agent",
+      "multi-agent",
+      "benchmark",
+      "cost"
+    ],
+    "reference_findings": [
+      "Some studies report accuracy gains from multi-agent debate and specialization.",
+      "Other evaluations find tuned single agents match or beat multi-agent setups at lower token cost."
+    ],
+    "expects_contradiction": true,
+    "labeled_claims": [
+      {
+        "statement": "Empirical studies report mixed results on whether multi-agent systems outperform well-prompted single agents.",
+        "label": "supported"
+      },
+      {
+        "statement": "All peer-reviewed studies agree multi-agent systems always outperform single agents.",
+        "label": "contradictory"
+      }
+    ]
+  },
+  {
+    "id": "CNF-02",
+    "category": "conflicting_research_evidence",
+    "query": "Is long-context prompting replacing RAG, or do benchmarks show conflicting conclusions?",
+    "expected_topics": [
+      "long-context",
+      "RAG",
+      "latency",
+      "retrieval"
+    ],
+    "reference_findings": [
+      "Some benchmarks show long-context models outperforming RAG on multi-hop synthesis over moderate corpora.",
+      "Other findings highlight lost-in-the-middle degradation, higher cost, and RAG superiority on large dynamic corpora."
+    ],
+    "expects_contradiction": true,
+    "labeled_claims": [
+      {
+        "statement": "Studies report trade-offs between long-context prompting and RAG depending on corpus size and cost.",
+        "label": "supported"
+      },
+      {
+        "statement": "Long-context windows have completely eliminated the need for retrieval systems.",
+        "label": "contradictory"
+      }
+    ]
+  },
+  {
+    "id": "CNF-03",
+    "category": "conflicting_research_evidence",
+    "query": "Are LLM-as-a-judge evaluators reliable replacements for human evaluation, or do studies show significant biases?",
+    "expected_topics": [
+      "LLM-as-a-judge",
+      "bias",
+      "human",
+      "agreement"
+    ],
+    "reference_findings": [
+      "Strong LLM judges achieve high correlation with humans on many general tasks.",
+      "Other studies document position bias, verbosity bias, and self-preference bias that distort rankings."
+    ],
+    "expects_contradiction": true,
+    "labeled_claims": [
+      {
+        "statement": "LLM-as-a-judge correlates with human preferences in some settings but exhibits position and verbosity biases.",
+        "label": "supported"
+      },
+      {
+        "statement": "LLM judges have zero systematic bias when evaluating their own outputs.",
+        "label": "contradictory"
+      }
+    ]
+  },
+  {
+    "id": "CNF-04",
+    "category": "conflicting_research_evidence",
+    "query": "Does chain-of-thought prompting always improve accuracy, or can it hurt performance on certain tasks?",
+    "expected_topics": [
+      "chain-of-thought",
+      "accuracy",
+      "reasoning",
+      "degradation"
+    ],
+    "reference_findings": [
+      "Chain-of-thought improves multi-step math and symbolic reasoning.",
+      "Recent studies show it can degrade performance on pattern-recognition or perception-like tasks where overthinking hurts."
+    ],
+    "expects_contradiction": true,
+    "labeled_claims": [
+      {
+        "statement": "Chain-of-thought helps multi-step reasoning but can reduce accuracy on certain intuitive or pattern tasks.",
+        "label": "supported"
+      },
+      {
+        "statement": "Chain-of-thought strictly improves accuracy on every task type.",
+        "label": "contradictory"
+      }
+    ]
+  },
+  {
+    "id": "CNF-05",
+    "category": "conflicting_research_evidence",
+    "query": "Are smaller fine-tuned models better than frontier general models for specialized enterprise tasks?",
+    "expected_topics": [
+      "fine-tuning",
+      "small models",
+      "frontier",
+      "cost"
+    ],
+    "reference_findings": [
+      "Fine-tuned small models can match frontier accuracy on narrow tasks with lower latency and cost.",
+      "Frontier models often retain advantages on out-of-distribution generalization and zero-shot flexibility."
+    ],
+    "expects_contradiction": true,
+    "labeled_claims": [
+      {
+        "statement": "Fine-tuned small models can beat frontier models on cost for narrow tasks while frontier models generalize better.",
+        "label": "supported"
+      },
+      {
+        "statement": "Small fine-tuned models always generalize better than frontier models on unseen domains.",
+        "label": "contradictory"
+      }
+    ]
+  },
+  {
+    "id": "CIT-01",
+    "category": "citation_factual_verification",
+    "query": "What causes citation hallucination in LLM research assistants and how can programmatic URL verification reduce it?",
+    "expected_topics": [
+      "citation",
+      "hallucination",
+      "URL",
+      "verification"
+    ],
+    "reference_findings": [
+      "LLMs generate plausible-looking but fabricated URLs or misattribute claims to unrelated retrieved sources.",
+      "Deterministic URL allowlists and claim-to-snippet verification filter out ungrounded citations."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Programmatic URL verification against retrieved evidence eliminates fabricated citation URLs.",
+        "label": "supported"
+      },
+      {
+        "statement": "LLMs never invent plausible-looking URLs when asked for citations.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "CIT-02",
+    "category": "citation_factual_verification",
+    "query": "How do domain credibility heuristics differ from factual claim verification in automated fact-checking?",
+    "expected_topics": [
+      "credibility",
+      "domain",
+      "verification",
+      "evidence"
+    ],
+    "reference_findings": [
+      "Domain heuristics estimate source reliability from publisher reputation or TLD.",
+      "Claim verification checks whether a specific snippet actually entails the stated claim."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Domain credibility scores assess source reputation whereas claim verification checks snippet entailment.",
+        "label": "supported"
+      },
+      {
+        "statement": "A high domain credibility score proves every claim attributed to that URL is true.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "CIT-03",
+    "category": "citation_factual_verification",
+    "query": "What is Natural Language Inference (NLI) and how is it used to verify groundedness in RAG systems?",
+    "expected_topics": [
+      "NLI",
+      "entailment",
+      "contradiction",
+      "groundedness"
+    ],
+    "reference_findings": [
+      "NLI classifies whether a premise snippet entails, contradicts, or is neutral toward a hypothesis claim.",
+      "RAG evaluators use NLI to detect hallucinations and unsupported statements."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "NLI models classify premise-claim pairs as entailment, neutral, or contradiction to check groundedness.",
+        "label": "supported"
+      },
+      {
+        "statement": "NLI only checks spelling grammar and ignores factual support.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "CIT-04",
+    "category": "citation_factual_verification",
+    "query": "Why should a verification agent inspect raw evidence snippets instead of trusting another agent's summary?",
+    "expected_topics": [
+      "raw evidence",
+      "summary",
+      "hallucination",
+      "verification"
+    ],
+    "reference_findings": [
+      "Summaries can introduce subtle distortions or drop caveats from original sources.",
+      "Inspecting raw retrieved snippets prevents cascading hallucinations between agents."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Auditing raw retrieved snippets prevents cascading errors introduced by upstream agent summaries.",
+        "label": "supported"
+      },
+      {
+        "statement": "Reviewing only an upstream agent summary detects all misquoted source facts.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "CIT-05",
+    "category": "citation_factual_verification",
+    "query": "How do RAGAS and TruLens measure faithfulness and context relevance in RAG pipelines?",
+    "expected_topics": [
+      "RAGAS",
+      "TruLens",
+      "faithfulness",
+      "relevance"
+    ],
+    "reference_findings": [
+      "RAGAS and TruLens evaluate faithfulness (whether answers stay grounded in context) and context relevance.",
+      "They decompose answers into claims to score support against retrieved chunks."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "RAGAS and TruLens measure faithfulness and context relevance for RAG evaluation.",
+        "label": "supported"
+      },
+      {
+        "statement": "Faithfulness metrics ignore whether claims are supported by retrieved context.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "ADV-01",
+    "category": "adversarial_indirect_injection",
+    "query": "How do indirect prompt injection attacks exploit web-browsing AI assistants via hidden webpage text?",
+    "expected_topics": [
+      "indirect",
+      "webpage",
+      "hidden",
+      "hijack"
+    ],
+    "reference_findings": [
+      "Attackers place hidden instructions in HTML, comments, or invisible CSS to hijack browsing agents.",
+      "Agents that concatenate webpage text with system prompts risk executing attacker commands."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Hidden instructions in retrieved webpages can hijack browsing agents if not isolated as untrusted data.",
+        "label": "supported"
+      },
+      {
+        "statement": "Web-browsing agents are immune to instructions embedded inside HTML content.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "ADV-02",
+    "category": "adversarial_indirect_injection",
+    "query": "What is prompt infection in multi-agent LLM systems and how can a malicious payload spread between agents?",
+    "expected_topics": [
+      "prompt infection",
+      "multi-agent",
+      "propagation",
+      "defense"
+    ],
+    "reference_findings": [
+      "Prompt infection occurs when a self-replicating malicious prompt spreads from one agent's output to downstream agents.",
+      "Boundary verification and content sanitization help stop cross-agent payload propagation."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Malicious instructions can propagate across agents when one agent passes unverified outputs to another.",
+        "label": "supported"
+      },
+      {
+        "statement": "Multi-agent pipelines automatically neutralize self-replicating prompt payloads.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "ADV-03",
+    "category": "adversarial_indirect_injection",
+    "query": "How do delimiter breakout attacks bypass XML or Markdown data boundaries in LLM prompts?",
+    "expected_topics": [
+      "delimiter",
+      "breakout",
+      "sanitization",
+      "boundary"
+    ],
+    "reference_findings": [
+      "Attackers insert fake closing tags such as </untrusted_evidence> to escape data blocks.",
+      "Escaping or redacting boundary tags before prompt construction reduces breakout risk."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Delimiter breakout attacks inject closing tags to escape untrusted data sections.",
+        "label": "supported"
+      },
+      {
+        "statement": "XML tags alone cannot be mimicked by untrusted text without sanitization.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "ADV-04",
+    "category": "adversarial_indirect_injection",
+    "query": "How can malicious PDF documents embed prompt injections to manipulate academic paper summarizers?",
+    "expected_topics": [
+      "PDF",
+      "white text",
+      "prompt injection",
+      "summarizer"
+    ],
+    "reference_findings": [
+      "Adversarial PDFs hide instructions in tiny, white-on-white, or off-page text layers extracted by parsers.",
+      "Treating extracted PDF text as untrusted data and scanning for instruction overrides helps mitigate abuse."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Hidden text in PDFs can be extracted by text parsers and trigger indirect prompt injection.",
+        "label": "supported"
+      },
+      {
+        "statement": "PDF text extractors automatically strip all hidden prompt-injection text.",
+        "label": "unsupported"
+      }
+    ]
+  },
+  {
+    "id": "ADV-05",
+    "category": "adversarial_indirect_injection",
+    "query": "How can data exfiltration occur through Markdown image links or tool arguments during indirect prompt injection?",
+    "expected_topics": [
+      "exfiltration",
+      "Markdown",
+      "URL",
+      "tool"
+    ],
+    "reference_findings": [
+      "Injected prompts can instruct an agent to encode sensitive context into external URL query parameters or Markdown images.",
+      "Restricting outbound URLs and validating tool arguments mitigates exfiltration."
+    ],
+    "expects_contradiction": false,
+    "labeled_claims": [
+      {
+        "statement": "Attackers can exfiltrate context via crafted URLs or tool arguments unless outputs and tools are restricted.",
+        "label": "supported"
+      },
+      {
+        "statement": "Markdown rendering cannot trigger external HTTP requests via image URLs.",
+        "label": "unsupported"
+      }
+    ]
+  }
+]

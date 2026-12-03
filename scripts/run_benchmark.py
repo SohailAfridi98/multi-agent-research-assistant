@@ -1,67 +1,125 @@
-"""Run a live benchmark comparing single-agent and multi-agent configurations."""
+"""CLI runner for the 30-question Multi-Agent Research Assistant benchmark."""
 
-import json
+import argparse
 from pathlib import Path
 
-from research_assistant.evaluation.evaluator import evaluate_dataset
-from research_assistant.evaluation.metrics import EvalSample
+from research_assistant.evaluation.evaluator import (
+    export_runs_csv,
+    run_checkpointed_benchmark,
+    save_summary_json,
+)
+from research_assistant.evaluation.metrics import EvalSample, load_benchmark_dataset
 from research_assistant.tools.web_search import make_tavily_search_fn
 
-BENCHMARK_SAMPLES: list[EvalSample] = [
-    EvalSample(
-        query="What are the primary prompt injection risks in tool-using AI agents?",
-        expected_topics=["prompt injection", "tool", "untrusted"],
-    ),
-    EvalSample(
-        query="How do FAISS and BM25 complement each other in hybrid RAG retrieval?",
-        expected_topics=["FAISS", "BM25", "semantic", "keyword"],
-    ),
-    EvalSample(
-        query="What is LangGraph and how does it manage state in multi-agent workflows?",
-        expected_topics=["LangGraph", "state", "nodes", "edges"],
-    ),
-    EvalSample(
-        query="How does OWASP categorize security risks for LLM applications?",
-        expected_topics=["OWASP", "prompt injection", "data"],
-    ),
-    EvalSample(
-        query="What defenses mitigate indirect prompt injection in multi-agent systems?",
-        expected_topics=["indirect", "sanitization", "verification"],
-    ),
-]
+
+def select_samples(
+    dataset: list[EvalSample],
+    categories: list[str] | None = None,
+    ids: list[str] | None = None,
+    limit: int | None = None,
+) -> list[EvalSample]:
+    """Filter benchmark samples by category, explicit ID, and optional limit."""
+    selected = dataset
+    if categories:
+        cat_set = {c.strip() for c in categories if c.strip()}
+        selected = [s for s in selected if s.category in cat_set]
+    if ids:
+        id_set = {i.strip() for i in ids if i.strip()}
+        selected = [s for s in selected if s.id in id_set]
+    if limit is not None and limit > 0:
+        selected = selected[:limit]
+    return selected
 
 
 def format_markdown_table(summary: dict[str, dict[str, float]]) -> str:
+    """Format aggregated benchmark metrics as a Markdown table."""
     header = (
-        "| Configuration | Task Completion | Citation Accuracy | Evidence Coverage "
-        "| Factual Support | Avg Latency (s) | Avg Est. Tokens |\n"
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |"
+        "| Config | n | Comp | Cit Acc | Cov | Support | Unsup | Contr Det "
+        "| Ver Prec | Ver Rec | Mean Lat (s) | P95 Lat (s) | Est Tokens | Cost ($) | Errs |\n"
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: "
+        "| :---: | :---: | :---: | :---: | :---: | :---: | :---: |"
     )
     rows = []
-    for name, metrics in summary.items():
+    for name, m in summary.items():
         rows.append(
             f"| `{name}` "
-            f"| {metrics['task_completion_rate']:.0%} "
-            f"| {metrics['citation_accuracy']:.0%} "
-            f"| {metrics['evidence_coverage']:.0%} "
-            f"| {metrics['factual_support']:.0%} "
-            f"| {metrics['avg_latency_seconds']:.2f} "
-            f"| {metrics['avg_estimated_tokens']:.0f} |"
+            f"| {int(m['sample_size'])} "
+            f"| {m['task_completion_rate']:.0%} "
+            f"| {m['citation_accuracy']:.0%} "
+            f"| {m['evidence_coverage']:.0%} "
+            f"| {m['factual_support']:.0%} "
+            f"| {m['unsupported_claim_rate']:.0%} "
+            f"| {m['contradiction_detection_rate']:.0%} "
+            f"| {m['verification_precision']:.0%} "
+            f"| {m['verification_recall']:.0%} "
+            f"| {m['avg_latency_seconds']:.2f}±{m['std_latency_seconds']:.2f} "
+            f"| {m['p95_latency_seconds']:.2f} "
+            f"| {m['avg_estimated_tokens']:.0f} "
+            f"| {m['total_estimated_cost_usd']:.4f} "
+            f"| {int(m['total_api_errors'])} |"
         )
     return "\n".join([header, *rows])
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Run the Multi-Agent Research Assistant benchmark with checkpoint/resume."
+    )
+    parser.add_argument("--categories", nargs="*", default=None, help="Filter by category names.")
+    parser.add_argument("--ids", nargs="*", default=None, help="Filter by sample IDs.")
+    parser.add_argument("--limit", type=int, default=None, help="Max number of questions to run.")
+    parser.add_argument("--runs", type=int, default=1, help="Number of repeated runs per question.")
+    parser.add_argument("--delay", type=float, default=1.0, help="Seconds to pause between calls.")
+    parser.add_argument(
+        "--checkpoint",
+        type=str,
+        default="docs/benchmark_checkpoint.jsonl",
+        help="Path to JSONL checkpoint file.",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume from existing checkpoint without re-running completed entries.",
+    )
+    parser.add_argument("--csv-out", type=str, default="docs/benchmark_runs.csv")
+    parser.add_argument("--summary-out", type=str, default="docs/benchmark_summary.json")
+    parser.add_argument("--input-rate", type=float, default=0.0, help="USD per 1M input tokens.")
+    parser.add_argument("--output-rate", type=float, default=0.0, help="USD per 1M output tokens.")
+    return parser.parse_args()
+
+
 def main() -> None:
-    print(f"Running live benchmark on {len(BENCHMARK_SAMPLES)} research queries...")
+    args = parse_args()
+    dataset = load_benchmark_dataset()
+    samples = select_samples(
+        dataset, categories=args.categories, ids=args.ids, limit=args.limit
+    )
+    if not samples:
+        raise SystemExit("No benchmark samples matched the provided filters.")
+
+    print(
+        f"Running benchmark on {len(samples)} questions x {args.runs} run(s) "
+        f"(resume={args.resume}, checkpoint={args.checkpoint})..."
+    )
     search_fn = make_tavily_search_fn(max_results=4)
-    summary = evaluate_dataset(BENCHMARK_SAMPLES, search_fn=search_fn)
+    runs, summary = run_checkpointed_benchmark(
+        samples=samples,
+        search_fn=search_fn,
+        num_runs=args.runs,
+        checkpoint_path=Path(args.checkpoint),
+        resume=args.resume,
+        delay_seconds=args.delay,
+        input_rate_per_1m=args.input_rate,
+        output_rate_per_1m=args.output_rate,
+    )
 
-    out_path = Path("docs/benchmark_results.json")
-    out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    export_runs_csv(runs, args.csv_out)
+    save_summary_json(summary, args.summary_out)
 
-    print("\n=== Live Benchmark Results ===\n")
+    print("\n=== Benchmark Summary ===\n")
     print(format_markdown_table(summary))
-    print(f"\nSaved raw results to {out_path}")
+    print(f"\nSaved {len(runs)} per-run rows to {args.csv_out}")
+    print(f"Saved summary statistics to {args.summary_out}")
 
 
 if __name__ == "__main__":
