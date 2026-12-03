@@ -170,6 +170,37 @@ button.primary {
     .pipeline-grid { grid-template-columns: 1fr; }
     .wf-loop { margin-left: 0; width: 100%; }
 }
+
+.status-badge, .wf-node, .wf-arrow, .wf-loop {
+    color: #CBD5E1 !important;
+}
+.panel-box .label-wrap,
+.panel-box .label-wrap span,
+.panel-box .label-wrap svg {
+    color: #F8FAFC !important;
+    fill: #F8FAFC !important;
+}
+.panel-box fieldset label,
+.panel-box .wrap > label {
+    background: #1B2740 !important;
+    border: 1px solid #293650 !important;
+    color: #F8FAFC !important;
+}
+.panel-box fieldset label.selected,
+.panel-box .wrap > label.selected {
+    border-color: #F97316 !important;
+    background: rgba(249, 115, 22, 0.18) !important;
+}
+.panel-box textarea::placeholder {
+    color: #94A3B8 !important;
+}
+.panel-box .gallery button,
+.panel-box table.samples td {
+    background: #1B2740 !important;
+    color: #F8FAFC !important;
+    border-color: #293650 !important;
+}
+
 </style>
 """
 
