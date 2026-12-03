@@ -1,6 +1,7 @@
 """Hybrid FAISS + BM25 retriever for PDF research mode."""
 
 from collections.abc import Callable
+from functools import lru_cache
 from typing import Any
 
 import faiss
@@ -14,10 +15,15 @@ from research_assistant.tools.pdf_reader import DocumentChunk
 EmbedFn = Callable[[list[str]], np.ndarray]
 
 
-def _default_embed_fn(model_name: str = "BAAI/bge-small-en-v1.5") -> EmbedFn:
+@lru_cache(maxsize=2)
+def _load_embedding_model(model_name: str) -> Any:
     from sentence_transformers import SentenceTransformer
 
-    model = SentenceTransformer(model_name)
+    return SentenceTransformer(model_name)
+
+
+def _default_embed_fn(model_name: str = "BAAI/bge-small-en-v1.5") -> EmbedFn:
+    model = _load_embedding_model(model_name)
 
     def _encode(texts: list[str]) -> np.ndarray:
         vectors = model.encode(texts, normalize_embeddings=True)
