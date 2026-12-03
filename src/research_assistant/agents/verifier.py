@@ -18,8 +18,12 @@ Do NOT trust the Research Agent's summary at face value. Inspect the raw snippet
 <untrusted_evidence> directly.
 Your job:
 1. Verify each candidate claim against the raw snippets and source URLs.
-2. List any claims lacking clear support in unsupported_claims.
-3. Note any conflicting facts across sources in contradictions.
+2. List any claims lacking clear support in unsupported_claims and mark them supported=False.
+3. Actively compare snippets across sources for conflicting facts, diverging empirical
+   findings, competing benchmark results, or studies reaching opposing conclusions (e.g.,
+   one study reporting gains while another reports degradation, bias, or lower performance).
+   Record each concrete disagreement in `contradictions`, naming both sides and their sources;
+   do not leave `contradictions` empty when sources document conflicting evidence.
 4. Note any unanswered research subtasks in missing_topics.
 5. Set is_sufficient=True only if the main research questions have solid, supported evidence."""
 
@@ -36,7 +40,9 @@ def _format_audit_input(plan: ResearchPlan, findings: ResearchFindings) -> str:
         for c in findings.key_claims
     ) or "None"
     evidence_text = "\n".join(
-        f"[{idx}] URL: {e.url} (credibility={e.credibility_score:.2f})\n"
+        f"[{idx}] Title: {sanitize_untrusted_text(e.title or 'Untitled')} | "
+        f"URL: {e.url} (credibility={e.credibility_score:.2f}"
+        f"{f', date={e.published_date}' if e.published_date else ''})\n"
         f"Snippet: {sanitize_untrusted_text(e.snippet)}"
         for idx, e in enumerate(findings.evidence, start=1)
     )

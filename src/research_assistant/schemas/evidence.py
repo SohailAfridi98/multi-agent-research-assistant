@@ -37,7 +37,16 @@ class VerificationResult(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     verified_claims: list[Claim] = Field(default_factory=list)
     unsupported_claims: list[str] = Field(default_factory=list)
-    contradictions: list[str] = Field(default_factory=list)
+    contradictions: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Explicit list of conflicting facts, diverging empirical findings, "
+            "competing benchmark conclusions, or opposing study results across "
+            "sources (including debates where some studies report gains while "
+            "others report degradation, bias, or no advantage). Leave empty only "
+            "when retrieved sources broadly agree."
+        ),
+    )
     security_flags: list[str] = Field(default_factory=list)
     missing_topics: list[str] = Field(default_factory=list)
     feedback: str = ""

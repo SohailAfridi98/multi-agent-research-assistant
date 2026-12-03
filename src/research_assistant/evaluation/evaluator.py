@@ -2,9 +2,19 @@
 
 import csv
 import json
+import threading
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from langchain_core.callbacks import BaseCallbackHandler, get_usage_metadata_callback
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, LLMResult
+from langchain_core.runnables import Runnable
+from langchain_core.tracers.context import register_configure_hook
 
 from research_assistant.agents.planner import create_research_plan
 from research_assistant.agents.researcher import SearchFn, run_research
@@ -22,7 +32,7 @@ from research_assistant.evaluation.metrics import (
     estimate_workflow_tokens,
 )
 from research_assistant.graph.workflow import run_research_workflow
-from research_assistant.schemas.evidence import VerificationResult
+from research_assistant.schemas.evidence import SourceEvidence, VerificationResult
 from research_assistant.schemas.research import ResearchPlan, ResearchTask
 
 CONFIG_NAMES: tuple[str, ...] = (
@@ -32,13 +42,117 @@ CONFIG_NAMES: tuple[str, ...] = (
 )
 
 
+class _LLMTelemetryCallback(BaseCallbackHandler):
+    """Counts actual LangChain LLM calls and captures fallback usage_metadata."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._lock = threading.Lock()
+        self.llm_calls: int = 0
+        self.input_tokens: int = 0
+        self.output_tokens: int = 0
+        self.total_tokens: int = 0
+        self.has_usage_metadata: bool = False
+
+    def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
+        with self._lock:
+            self.llm_calls += 1
+            try:
+                generation = response.generations[0][0]
+            except IndexError:
+                return
+            if isinstance(generation, ChatGeneration) and isinstance(
+                generation.message, AIMessage
+            ):
+                usage = generation.message.usage_metadata
+                if usage:
+                    in_tok = int(usage.get("input_tokens", 0) or 0)
+                    out_tok = int(usage.get("output_tokens", 0) or 0)
+                    tot_tok = int(usage.get("total_tokens", in_tok + out_tok) or (in_tok + out_tok))
+                    self.input_tokens += in_tok
+                    self.output_tokens += out_tok
+                    self.total_tokens += tot_tok
+                    self.has_usage_metadata = True
+
+
+_LLM_TELEMETRY_VAR: ContextVar[_LLMTelemetryCallback | None] = ContextVar(
+    "research_assistant_llm_telemetry",
+    default=None,
+)
+register_configure_hook(_LLM_TELEMETRY_VAR, inheritable=True)
+
+
+@contextmanager
+def _capture_llm_telemetry() -> Generator[tuple[Any, _LLMTelemetryCallback], None, None]:
+    """Capture provider usage_metadata via LangChain plus exact LLM call counts."""
+    telemetry_cb = _LLMTelemetryCallback()
+    token = _LLM_TELEMETRY_VAR.set(telemetry_cb)
+    try:
+        with get_usage_metadata_callback() as usage_cb:
+            yield usage_cb, telemetry_cb
+    finally:
+        _LLM_TELEMETRY_VAR.reset(token)
+
+
+class _CountingStructuredProxy:
+    """Wraps non-LangChain mock structured runnables to count .invoke() calls."""
+
+    def __init__(self, inner: Any, counter: dict[str, int]) -> None:
+        self._inner = inner
+        self._counter = counter
+
+    def invoke(self, *args: Any, **kwargs: Any) -> Any:
+        self._counter["calls"] += 1
+        return self._inner.invoke(*args, **kwargs)
+
+
+class _CountingLLMProxy:
+    """Counts calls on non-LangChain fake LLMs used in offline tests."""
+
+    def __init__(self, inner: Any, counter: dict[str, int]) -> None:
+        self._inner = inner
+        self._counter = counter
+
+    def with_structured_output(self, *args: Any, **kwargs: Any) -> Any:
+        structured = self._inner.with_structured_output(*args, **kwargs)
+        return _CountingStructuredProxy(structured, self._counter)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def _extract_provider_tokens(
+    usage_cb: Any,
+    telemetry_cb: _LLMTelemetryCallback,
+) -> tuple[int, int, int] | None:
+    """Return (input, output, total) provider tokens, or None if unavailable."""
+    usage_map = getattr(usage_cb, "usage_metadata", None) or {}
+    if usage_map:
+        in_tok = sum(int(m.get("input_tokens", 0) or 0) for m in usage_map.values())
+        out_tok = sum(int(m.get("output_tokens", 0) or 0) for m in usage_map.values())
+        tot_tok = sum(
+            int(m.get("total_tokens", 0) or 0) for m in usage_map.values()
+        ) or (in_tok + out_tok)
+        return in_tok, out_tok, tot_tok
+    if telemetry_cb.has_usage_metadata:
+        return (
+            telemetry_cb.input_tokens,
+            telemetry_cb.output_tokens,
+            telemetry_cb.total_tokens,
+        )
+    return None
+
+
 def _error_run(
     config_name: str,
     sample: EvalSample,
     run_index: int,
     elapsed: float,
     error_msg: str,
+    llm_api_calls: int = 0,
+    search_api_calls: int = 0,
 ) -> RunMetrics:
+    is_verified_config = config_name == "multi_agent_with_verification"
     return RunMetrics(
         config_name=config_name,
         sample_id=sample.id,
@@ -47,14 +161,22 @@ def _error_run(
         task_completed=False,
         citation_accuracy=0.0,
         evidence_coverage=0.0,
-        factual_support=0.0,
-        unsupported_claim_rate=0.0,
-        contradiction_detected=False,
+        factual_support=0.0 if is_verified_config else None,
+        unsupported_claim_rate=0.0 if is_verified_config else None,
+        contradiction_detected=False if is_verified_config else None,
         expects_contradiction=sample.expects_contradiction,
-        verification_precision=0.0 if sample.labeled_claims else None,
-        verification_recall=0.0 if sample.labeled_claims else None,
+        verification_precision=(
+            0.0 if (is_verified_config and sample.labeled_claims) else None
+        ),
+        verification_recall=(
+            0.0 if (is_verified_config and sample.labeled_claims) else None
+        ),
         latency_seconds=round(elapsed, 4),
+        token_source="estimated",
         estimated_tokens=0,
+        llm_api_calls=llm_api_calls,
+        search_api_calls=search_api_calls,
+        api_calls=llm_api_calls,
         error=error_msg,
     )
 
@@ -70,75 +192,142 @@ def _run_config_once(
     use_semantic_matching: bool = False,
 ) -> RunMetrics:
     start = time.perf_counter()
+    search_counter = {"calls": 0}
+    mock_llm_counter = {"calls": 0}
+
+    def _counting_search(query: str) -> list[SourceEvidence]:
+        search_counter["calls"] += 1
+        return search_fn(query)
+
+    wrapped_llm = (
+        _CountingLLMProxy(llm, mock_llm_counter)
+        if llm is not None and not isinstance(llm, Runnable)
+        else llm
+    )
+
+    is_verified_config = config_name == "multi_agent_with_verification"
+    loops = 1
+    provider_tokens: tuple[int, int, int] | None = None
+    llm_calls = 0
+
     try:
-        if config_name == "single_agent":
-            plan = ResearchPlan(
-                original_query=sample.query,
-                subtasks=[
-                    ResearchTask(
-                        task_id="S1",
-                        question=sample.query,
-                        search_queries=[sample.query],
-                    )
-                ],
-            )
-            findings = run_research(plan, search_fn=search_fn, llm=llm)
-            verification = VerificationResult(
-                is_sufficient=bool(findings.evidence),
-                confidence=0.5,
-                verified_claims=findings.key_claims,
-            )
-            report = write_report(plan, findings, verification, llm=llm)
-            retries = 0
-            api_calls = 2
-            error_msg = None
-        elif config_name == "multi_agent_no_verification":
-            plan = create_research_plan(sample.query, llm=llm)
-            findings = run_research(plan, search_fn=search_fn, llm=llm)
-            verification = VerificationResult(
-                is_sufficient=bool(findings.evidence),
-                confidence=0.6,
-                verified_claims=findings.key_claims,
-            )
-            report = write_report(plan, findings, verification, llm=llm)
-            retries = 0
-            api_calls = 3
-            error_msg = None
-        elif config_name == "multi_agent_with_verification":
-            state = run_research_workflow(
-                query=sample.query,
-                search_fn=search_fn,
-                llm=llm,
-                max_loops=2,
-            )
-            plan = state.get("plan")
-            findings = state.get("findings")
-            verification = state.get("verification")
-            report = state.get("report")
-            loops = int(state.get("loop_count", 1))
-            retries = max(0, loops - 1)
-            api_calls = 2 + (loops * 2)
-            error_msg = state.get("error")
-        else:
-            raise ValueError(f"Unknown configuration: {config_name}")
+        with _capture_llm_telemetry() as (usage_cb, telemetry_cb):
+            if config_name == "single_agent":
+                plan = ResearchPlan(
+                    original_query=sample.query,
+                    subtasks=[
+                        ResearchTask(
+                            task_id="S1",
+                            question=sample.query,
+                            search_queries=[sample.query],
+                        )
+                    ],
+                )
+                findings = run_research(plan, search_fn=_counting_search, llm=wrapped_llm)
+                writer_passthrough = VerificationResult(
+                    is_sufficient=bool(findings.evidence),
+                    confidence=0.5,
+                    verified_claims=findings.key_claims,
+                )
+                report = write_report(plan, findings, writer_passthrough, llm=wrapped_llm)
+                verification_for_metrics: VerificationResult | None = None
+                retries = 0
+                error_msg = None
+            elif config_name == "multi_agent_no_verification":
+                plan = create_research_plan(sample.query, llm=wrapped_llm)
+                findings = run_research(plan, search_fn=_counting_search, llm=wrapped_llm)
+                writer_passthrough = VerificationResult(
+                    is_sufficient=bool(findings.evidence),
+                    confidence=0.6,
+                    verified_claims=findings.key_claims,
+                )
+                report = write_report(plan, findings, writer_passthrough, llm=wrapped_llm)
+                verification_for_metrics = None
+                retries = 0
+                error_msg = None
+            elif config_name == "multi_agent_with_verification":
+                state = run_research_workflow(
+                    query=sample.query,
+                    search_fn=_counting_search,
+                    llm=wrapped_llm,
+                    max_loops=2,
+                )
+                plan = state.get("plan")
+                findings = state.get("findings")
+                verification_for_metrics = state.get("verification")
+                report = state.get("report")
+                loops = int(state.get("loop_count", 1))
+                retries = max(0, loops - 1)
+                error_msg = state.get("error")
+            else:
+                raise ValueError(f"Unknown configuration: {config_name}")
+
+        provider_tokens = _extract_provider_tokens(usage_cb, telemetry_cb)
+        llm_calls = (
+            telemetry_cb.llm_calls if telemetry_cb.llm_calls > 0 else mock_llm_counter["calls"]
+        )
     except Exception as exc:
+        elapsed_err = time.perf_counter() - start
         return _error_run(
             config_name,
             sample,
             run_index,
-            time.perf_counter() - start,
+            elapsed_err,
             f"{type(exc).__name__}: {exc}",
+            llm_api_calls=mock_llm_counter["calls"],
+            search_api_calls=search_counter["calls"],
         )
 
     elapsed = time.perf_counter() - start
     report_text = format_report_markdown(report) if report is not None else ""
-    in_tok, out_tok = estimate_workflow_tokens(
-        sample.query, plan, findings, verification, report_text
+    est_in, est_out = estimate_workflow_tokens(
+        sample.query,
+        plan,
+        findings,
+        verification_for_metrics,
+        report_text,
+        config_name=config_name,
+        loops=loops,
     )
-    prec, rec = compute_verification_precision_recall(
-        sample.labeled_claims, verification, use_semantic=use_semantic_matching
-    )
-    contradiction_hit = bool(verification is not None and len(verification.contradictions) > 0)
+
+    token_source: Literal["provider", "estimated"]
+    if provider_tokens is not None:
+        prov_in, prov_out, prov_tot = provider_tokens
+        token_source = "provider"
+        cost_usd = estimate_api_cost_usd(
+            prov_in, prov_out, input_rate_per_1m, output_rate_per_1m
+        )
+    else:
+        prov_in = prov_out = prov_tot = None
+        token_source = "estimated"
+        cost_usd = estimate_api_cost_usd(
+            est_in, est_out, input_rate_per_1m, output_rate_per_1m
+        )
+
+    if is_verified_config:
+        factual_support: float | None = compute_factual_support(verification_for_metrics)
+        unsupported_rate: float | None = compute_unsupported_claim_rate(
+            verification_for_metrics
+        )
+        contradictions_list = (
+            list(verification_for_metrics.contradictions)
+            if verification_for_metrics is not None
+            else []
+        )
+        contradiction_hit: bool | None = len(contradictions_list) > 0
+        prec, rec = compute_verification_precision_recall(
+            sample.labeled_claims,
+            verification_for_metrics,
+            use_semantic=use_semantic_matching,
+        )
+    else:
+        factual_support = None
+        unsupported_rate = None
+        contradictions_list = []
+        contradiction_hit = None
+        prec, rec = None, None
+
+    retrieved_count = len(findings.evidence) if findings is not None else 0
 
     return RunMetrics(
         config_name=config_name,
@@ -150,21 +339,27 @@ def _run_config_once(
         ),
         citation_accuracy=compute_citation_accuracy(report, findings),
         evidence_coverage=compute_evidence_coverage(sample.expected_topics, findings),
-        factual_support=compute_factual_support(verification),
-        unsupported_claim_rate=compute_unsupported_claim_rate(verification),
+        factual_support=factual_support,
+        unsupported_claim_rate=unsupported_rate,
         contradiction_detected=contradiction_hit,
         expects_contradiction=sample.expects_contradiction,
         verification_precision=prec,
         verification_recall=rec,
         latency_seconds=round(elapsed, 4),
-        estimated_input_tokens=in_tok,
-        estimated_output_tokens=out_tok,
-        estimated_tokens=in_tok + out_tok,
-        estimated_api_cost_usd=estimate_api_cost_usd(
-            in_tok, out_tok, input_rate_per_1m, output_rate_per_1m
-        ),
+        token_source=token_source,
+        provider_input_tokens=prov_in,
+        provider_output_tokens=prov_out,
+        provider_total_tokens=prov_tot,
+        estimated_input_tokens=est_in,
+        estimated_output_tokens=est_out,
+        estimated_tokens=est_in + est_out,
+        estimated_api_cost_usd=cost_usd,
         retries=retries,
-        api_calls=api_calls,
+        llm_api_calls=llm_calls,
+        search_api_calls=search_counter["calls"],
+        api_calls=llm_calls,
+        retrieved_evidence_count=retrieved_count,
+        contradictions=contradictions_list,
         error=error_msg,
     )
 
@@ -198,7 +393,10 @@ def export_runs_csv(runs: list[RunMetrics], csv_path: str | Path) -> None:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
         for run in runs:
-            writer.writerow(run.model_dump())
+            row = run.model_dump()
+            if isinstance(row.get("contradictions"), list):
+                row["contradictions"] = json.dumps(row["contradictions"])
+            writer.writerow(row)
 
 
 def run_checkpointed_benchmark(
@@ -212,7 +410,7 @@ def run_checkpointed_benchmark(
     input_rate_per_1m: float = 0.0,
     output_rate_per_1m: float = 0.0,
     use_semantic_matching: bool = False,
-) -> tuple[list[RunMetrics], dict[str, dict[str, float]]]:
+) -> tuple[list[RunMetrics], dict[str, dict[str, float | None]]]:
     """Run all configs over samples x num_runs with optional checkpointing and resume."""
     if not samples:
         raise ValueError("Evaluation dataset must contain at least one sample.")
@@ -260,13 +458,13 @@ def evaluate_dataset(
     samples: list[EvalSample],
     search_fn: SearchFn,
     llm: Any | None = None,
-) -> dict[str, dict[str, float]]:
+) -> dict[str, dict[str, float | None]]:
     """Run all three configurations on samples and return aggregated metrics."""
     _, summary = run_checkpointed_benchmark(samples=samples, search_fn=search_fn, llm=llm)
     return summary
 
 
-def save_summary_json(summary: dict[str, dict[str, float]], path: str | Path) -> None:
+def save_summary_json(summary: dict[str, dict[str, float | None]], path: str | Path) -> None:
     """Write aggregated summary statistics to JSON."""
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)

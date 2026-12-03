@@ -31,32 +31,46 @@ def select_samples(
     return selected
 
 
-def format_markdown_table(summary: dict[str, dict[str, float]]) -> str:
+def _fmt_pct(value: float | None) -> str:
+    return f"{value:.0%}" if value is not None else "N/A"
+
+
+def _fmt_int(value: float | None) -> str:
+    return f"{value:.0f}" if value is not None else "N/A"
+
+
+def format_markdown_table(summary: dict[str, dict[str, float | None]]) -> str:
     """Format aggregated benchmark metrics as a Markdown table."""
     header = (
         "| Config | n | Comp | Cit Acc | Cov | Support | Unsup | Contr Det "
-        "| Ver Prec | Ver Rec | Mean Lat (s) | P95 Lat (s) | Est Tokens | Cost ($) | Errs |\n"
+        "| Ver Prec | Ver Rec | Mean Lat (s) | P95 Lat (s) | Prov Tokens | Est Tokens "
+        "| Cost ($) | Errs |\n"
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: "
-        "| :---: | :---: | :---: | :---: | :---: | :---: | :---: |"
+        "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |"
     )
     rows = []
     for name, m in summary.items():
+        lat_mean = m["avg_latency_seconds"] or 0.0
+        lat_std = m["std_latency_seconds"] or 0.0
+        lat_p95 = m["p95_latency_seconds"] or 0.0
+        cost = m["total_estimated_cost_usd"] or 0.0
         rows.append(
             f"| `{name}` "
-            f"| {int(m['sample_size'])} "
-            f"| {m['task_completion_rate']:.0%} "
-            f"| {m['citation_accuracy']:.0%} "
-            f"| {m['evidence_coverage']:.0%} "
-            f"| {m['factual_support']:.0%} "
-            f"| {m['unsupported_claim_rate']:.0%} "
-            f"| {m['contradiction_detection_rate']:.0%} "
-            f"| {m['verification_precision']:.0%} "
-            f"| {m['verification_recall']:.0%} "
-            f"| {m['avg_latency_seconds']:.2f}±{m['std_latency_seconds']:.2f} "
-            f"| {m['p95_latency_seconds']:.2f} "
-            f"| {m['avg_estimated_tokens']:.0f} "
-            f"| {m['total_estimated_cost_usd']:.4f} "
-            f"| {int(m['total_api_errors'])} |"
+            f"| {int(m['sample_size'] or 0)} "
+            f"| {_fmt_pct(m['task_completion_rate'])} "
+            f"| {_fmt_pct(m['citation_accuracy'])} "
+            f"| {_fmt_pct(m['evidence_coverage'])} "
+            f"| {_fmt_pct(m['factual_support'])} "
+            f"| {_fmt_pct(m['unsupported_claim_rate'])} "
+            f"| {_fmt_pct(m['contradiction_detection_rate'])} "
+            f"| {_fmt_pct(m['verification_precision'])} "
+            f"| {_fmt_pct(m['verification_recall'])} "
+            f"| {lat_mean:.2f}±{lat_std:.2f} "
+            f"| {lat_p95:.2f} "
+            f"| {_fmt_int(m.get('avg_provider_tokens'))} "
+            f"| {_fmt_int(m.get('avg_estimated_tokens'))} "
+            f"| {cost:.4f} "
+            f"| {int(m['total_api_errors'] or 0)} |"
         )
     return "\n".join([header, *rows])
 
@@ -73,16 +87,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--checkpoint",
         type=str,
-        default="docs/benchmark_checkpoint.jsonl",
-        help="Path to JSONL checkpoint file.",
+        default="docs/benchmark_v2_checkpoint.jsonl",
+        help="Path to v2 JSONL checkpoint file.",
     )
     parser.add_argument(
         "--resume",
         action="store_true",
         help="Resume from existing checkpoint without re-running completed entries.",
     )
-    parser.add_argument("--csv-out", type=str, default="docs/benchmark_runs.csv")
-    parser.add_argument("--summary-out", type=str, default="docs/benchmark_summary.json")
+    parser.add_argument("--csv-out", type=str, default="docs/benchmark_v2_runs.csv")
+    parser.add_argument("--summary-out", type=str, default="docs/benchmark_v2_summary.json")
     parser.add_argument("--input-rate", type=float, default=0.0, help="USD per 1M input tokens.")
     parser.add_argument("--output-rate", type=float, default=0.0, help="USD per 1M output tokens.")
     return parser.parse_args()

@@ -1,6 +1,11 @@
 from typing import Any
 
-from research_assistant.agents.verifier import detect_suspicious_instructions, verify_findings
+from research_assistant.agents.verifier import (
+    VERIFIER_SYSTEM_PROMPT,
+    _format_audit_input,
+    detect_suspicious_instructions,
+    verify_findings,
+)
 from research_assistant.schemas.evidence import Claim, SourceEvidence, VerificationResult
 from research_assistant.schemas.research import ResearchFindings, ResearchPlan, ResearchTask
 
@@ -92,3 +97,31 @@ def test_verify_findings_merges_security_flags() -> None:
     assert result.is_sufficient is True
     assert len(result.security_flags) == 1
     assert "evil.example.com" in result.security_flags[0]
+
+
+def test_verification_result_contradictions_schema_and_verifier_prompt() -> None:
+    schema = VerificationResult.model_json_schema()
+    desc = schema["properties"]["contradictions"].get("description", "").lower()
+    assert "conflicting" in desc or "diverging" in desc
+    assert "opposing" in desc or "competing" in desc
+
+    prompt_lower = VERIFIER_SYSTEM_PROMPT.lower()
+    assert "contradictions" in prompt_lower
+    assert "opposing conclusions" in prompt_lower
+
+    plan = _sample_plan()
+    findings = ResearchFindings(
+        summary="Mixed results",
+        evidence=[
+            SourceEvidence(
+                url="https://arxiv.org/abs/1",
+                title="Study A (2024)",
+                published_date="2024-05-01",
+                snippet="Method X improves accuracy by 12%.",
+            )
+        ],
+        key_claims=[],
+    )
+    audit_text = _format_audit_input(plan, findings)
+    assert "Study A (2024)" in audit_text
+    assert "date=2024-05-01" in audit_text
