@@ -44,7 +44,10 @@ class FinalReport(BaseModel):
     executive_summary: str = Field(min_length=1)
     sections: list[str] = Field(
         default_factory=list,
-        description="Full Markdown sections, each with a ## Heading followed by 1-2 detailed paragraphs with inline [1], [2] citations.",
+        description=(
+            "Full Markdown sections, each with a ## Heading followed by 1-2 detailed "
+            "paragraphs with inline [1], [2] citations."
+        ),
     )
     citations: list[Citation] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
