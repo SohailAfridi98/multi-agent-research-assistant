@@ -370,6 +370,7 @@ def build_gradio_app() -> gr.Blocks:
                     label="Upload PDF Papers (PDF / Hybrid Mode)",
                     file_count="multiple",
                     file_types=[".pdf"],
+                    height=90,
                 )
                 loops_input = gr.Slider(
                     minimum=1,
@@ -406,6 +407,10 @@ def build_gradio_app() -> gr.Blocks:
             fn=stream_research_query,
             inputs=[query_input, mode_input, pdf_input, loops_input],
             outputs=[pipeline_status, activity_output, report_output, citations_output],
+        ).then(
+            fn=lambda: "",
+            inputs=None,
+            outputs=[query_input],
         )
 
     return demo
