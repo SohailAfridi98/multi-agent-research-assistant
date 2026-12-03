@@ -18,14 +18,15 @@ For each subtask:
 Keep the plan grounded in the user's exact topic."""
 
 
-def get_default_llm(model: str = "gemini-2.5-flash", temperature: float = 0.2) -> Any:
+def get_default_llm(model: str | None = None, temperature: float = 0.2) -> Any:
     """Create a Gemini chat model using GEMINI_API_KEY from the environment."""
     load_dotenv()
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise ValueError("GEMINI_API_KEY is not set in the environment or .env file.")
+    resolved_model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     return ChatGoogleGenerativeAI(
-        model=model,
+        model=resolved_model,
         temperature=temperature,
         google_api_key=api_key,
     )

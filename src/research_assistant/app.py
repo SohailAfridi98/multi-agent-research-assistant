@@ -81,6 +81,35 @@ body, .gradio-container {
     border-radius: 12px !important;
     padding: 12px !important;
 }
+
+.hero-title {
+    font-size: 1.55rem;
+    font-weight: 700;
+    color: #f8fafc !important;
+    margin: 0 0 6px 0;
+}
+.hero-sub {
+    color: #cbd5e1 !important;
+    font-size: 0.94rem;
+    margin: 0;
+}
+.agent-name {
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: #f8fafc !important;
+    margin-bottom: 4px;
+}
+.panel-box .prose,
+.panel-box .prose *,
+.panel-box .markdown-text,
+.panel-box .markdown-text *,
+.panel-box button[role="tab"] {
+    color: #e2e8f0 !important;
+}
+.panel-box .prose a {
+    color: #38bdf8 !important;
+}
+
 </style>
 """
 
@@ -264,7 +293,9 @@ def stream_research_query(
             for node_name, node_output in update.items():
                 if isinstance(node_output, dict):
                     state.update(node_output)
-                if node_name == "planner":
+                if state.get("error"):
+                    statuses[node_name] = ("error", "Failed")
+                elif node_name == "planner":
                     statuses["planner"] = ("done", "Plan ready")
                     statuses["researcher"] = ("active", "Collecting evidence...")
                 elif node_name == "researcher":
