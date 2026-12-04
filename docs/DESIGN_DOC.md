@@ -34,4 +34,8 @@ flowchart TD
 2. `multi_agent_no_verification`
 3. `multi_agent_with_verification`
 
-Measured metrics: Task Completion Rate, Citation Accuracy, Evidence Coverage, Factual Support, Average Latency, and Estimated Token Usage.
+Measured metrics:
+- **All configurations**: Task Completion Rate, Citation Validity (`citation_validity`, alias `citation_accuracy` — URL grounding against retrieved evidence, not semantic entailment), Lexical Evidence Coverage (`evidence_coverage`), Latency (mean/std/P95), and Provider vs. Estimated Token Usage.
+- **Verification-enabled configuration only (`multi_agent_with_verification`)**: Factual Support and Unsupported Claim Rate (over a shared deduplicated claim population), Contradiction Classification (TP/FP/TN/FN, `contradiction_precision`, `contradiction_recall`, `contradiction_f1`, `contradiction_accuracy`, plus excluded-record count), and Claim Verification (`verification_precision`, `verification_recall` via polarity-aware greedy 1-to-1 matching).
+
+See [BENCHMARK_AUDIT.md](BENCHMARK_AUDIT.md) for exact formulas, denominators, failed/missing record handling, and metric limitations.

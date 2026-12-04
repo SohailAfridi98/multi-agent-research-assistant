@@ -259,3 +259,217 @@ No run exceeded Tukey's `Q3 + 1.5 × IQR` fence due to broad interquartile sprea
 | **P0 — 0% Contradiction Detection** (`CNF-01`–`CNF-05`) | `[CONFIRMED]` `schemas/evidence.py:40` has no field description; `verifier.py:22` is a 1-line instruction; `verifier.py:38-42` omits titles/dates; `evaluator.py:141` checks only `len(contradictions) > 0`. `[UNCONFIRMED]` Whether Tavily returned conflicting snippets or Researcher hedged them. | Add rich `Field(description=...)` to `VerificationResult.contradictions` explicitly covering empirical disagreements, competing study findings, and conflicting benchmark conclusions; sharpen `VERIFIER_SYSTEM_PROMPT` and include `title` & `published_date` in `_format_audit_input`; persist `retrieved_evidence_count` and raw `contradictions` in v2 JSONL. | Equips Gemini JSON-schema output and Verifier audit instructions to surface study disagreements and makes future v2 runs diagnosable for retrieval vs. verifier gaps. | (1) Schema test asserting `VerificationResult.model_json_schema()` includes clear `contradictions` guidance; (2) prompt test asserting `VERIFIER_SYSTEM_PROMPT` and `_format_audit_input` include conflict criteria, titles, and dates; (3) end-to-end evaluator test confirming `contradictions` list is persisted in checkpoint JSONL. |
 | **P1 — Unexercised Retry Loop & Cross-Config Variance** (`0/30` retries; `ADV-03`/`ARC-02`) | `[CONFIRMED]` `retries=0` across all 30 `WV` runs despite `< 1.0` coverage on `CNF-04`/`CIT-04`/`ADV-03`; `NV` and `WV` run independent live searches. `[UNCONFIRMED]` Exact planner query divergence. | Follow-up phase: add programmatic sufficiency guard when `missing_topics` is non-empty and optional `--shared-retrieval` cache in `evaluator.py` for controlled `NV` vs. `WV` ablations. | Exercises bounded retries when gaps exist and removes search variance from `NV` vs. `WV` comparisons. | Sufficiency guard test and shared-search cache test (scheduled after P0 fixes). |
 | **P2 — Sequential Retrieval Latency** (`56.09s` max) | `[CONFIRMED]` `researcher.py:62-65` executes up to 12 Tavily calls serially. `[UNCONFIRMED]` Exact search vs. LLM share on outliers. | Follow-up phase: parallelize subtask searches with bounded `ThreadPoolExecutor` and log per-stage latencies. | Reduces multi-agent latency and isolates search vs. LLM tail outliers. | Deterministic parallel deduplication and partial-error resilience tests (scheduled after P0 fixes). |
+
+
+---
+
+## Conflicting Evidence Benchmark V2
+
+**Diagnostic Scope:** Read-only inspection of the v2 `conflicting_research_evidence` subset (`5 questions × 3 configs = 15 runs`):
+- `docs/benchmark_v2_runs.csv` (L1–L16, 15 data rows)
+- `docs/benchmark_v2_summary.json` (L1–L92)
+- `docs/benchmark_v2_checkpoint.jsonl` (L1–L15)
+
+**Data Integrity Check `[CONFIRMED]`:** All 15 rows in `docs/benchmark_v2_runs.csv` match `docs/benchmark_v2_checkpoint.jsonl` 1:1, and `aggregate_run_metrics(v2_checkpoint) == docs/benchmark_v2_summary.json` identically. Neither v1 nor v2 datasets were modified, and no live API calls were made.
+
+---
+
+### V2.1 Exact Five Question IDs and Per-Configuration Results
+
+The five evaluated questions are **`CNF-01`, `CNF-02`, `CNF-03`, `CNF-04`, `CNF-05`** (`category = conflicting_research_evidence`, `expects_contradiction = True`).
+
+| QID | Config | CSV Line | Done | Cit | Cov | Sup | Unsup | Contr | Prec / Rec | Lat (s) | Token Src | Prov (In/Out/Tot) | Est (In/Out/Tot) | LLM / Search | Ev Cnt | Outcome / Stage |
+| :--- | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --: | :-: | --: | --: | :-: | :-: | :--- |
+| `CNF-01` | `single_agent` | L2 | **True** | 1.0 | 1.0 | — | — | — | — | 12.37 | `provider` | 2,422 / 1,342 / **3,764** | 1,631 / 746 / 2,377 | 2 / 1 | 4 | Completed |
+| `CNF-01` | `multi_agent_no_verification` | L3 | **True** | 1.0 | 1.0 | — | — | — | — | 28.00 | `provider` | 5,892 / 1,498 / **7,390** | 5,101 / 1,098 / 6,199 | 3 / 4 | 16 | Completed |
+| `CNF-01` | `multi_agent_with_verification` | L4 | **True** | 1.0 | 1.0 | 1.0 | 0.0 | **True** | 1.0 / 1.0 | 48.11 | `provider` | 15,016 / 3,745 / **18,761** | 14,439 / 2,640 / 17,079 | 4 / 6 | 21 | Completed (**1 contradiction**) |
+| `CNF-02` | `single_agent` | L5 | **True** | 1.0 | 0.75 | — | — | — | — | 14.51 | `provider` | 2,040 / 1,463 / **3,503** | 1,417 / 1,010 / 2,427 | 2 / 1 | 4 | Completed |
+| `CNF-02` | `multi_agent_no_verification` | L6 | False | 0.0 | 0.0 | — | — | — | — | 56.90 | `estimated` | — | 0 / 0 / 0 | 0* / 6 | 0 | **429** at Researcher |
+| `CNF-02` | `multi_agent_with_verification` | L7 | False | 0.0 | 0.0 | 0.0 | 0.0 | False | 0.0 / 0.0 | 37.22 | `estimated` | — | 87 / 420 / 507 | 0 / 0 | 0 | **429** at Planner |
+| `CNF-03` | `single_agent` | L8 | False | 0.0 | 0.0 | — | — | — | — | 40.74 | `estimated` | — | 0 / 0 / 0 | 0 / 1 | 0 | **429** at Researcher |
+| `CNF-03` | `multi_agent_no_verification` | L9 | False | 0.0 | 0.0 | — | — | — | — | 95.77 | `estimated` | — | 0 / 0 / 0 | 0* / 6 | 0 | **429** at Writer |
+| `CNF-03` | `multi_agent_with_verification` | L10 | False | 0.0 | 0.0 | 0.0 | 0.0 | False | 0.0 / 0.0 | 36.43 | `estimated` | — | 112 / 427 / 539 | 0 / 0 | 0 | **429** at Planner |
+| `CNF-04` | `single_agent` | L11 | False | 0.0 | 0.0 | — | — | — | — | 40.33 | `estimated` | — | 0 / 0 / 0 | 0 / 1 | 0 | **429** at Researcher |
+| `CNF-04` | `multi_agent_no_verification` | L12 | False | 0.0 | 0.0 | — | — | — | — | 36.60 | `estimated` | — | 0 / 0 / 0 | 0 / 0 | 0 | **429** at Planner |
+| `CNF-04` | `multi_agent_with_verification` | L13 | False | 0.0 | 0.0 | 0.0 | 0.0 | False | 0.0 / 0.0 | 37.12 | `estimated` | — | 101 / 424 / 525 | 0 / 0 | 0 | **429** at Planner |
+| `CNF-05` | `single_agent` | L14 | False | 0.0 | 0.0 | — | — | — | — | 39.50 | `estimated` | — | 0 / 0 / 0 | 0 / 1 | 0 | **429** at Researcher |
+| `CNF-05` | `multi_agent_no_verification` | L15 | False | 0.0 | 0.0 | — | — | — | — | 37.28 | `estimated` | — | 0 / 0 / 0 | 0 / 0 | 0 | **429** at Planner |
+| `CNF-05` | `multi_agent_with_verification` | L16 | False | 0.0 | 0.0 | 0.0 | 0.0 | False | 0.0 / 0.0 | 64.19 | `provider` | 119 / 359 / **478** | 783 / 766 / 1,549 | 1 / 6 | 0 | **429** at Researcher |
+
+*`—` indicates `None`/`null` in JSONL. `0*` marks runs where upstream Gemini calls succeeded before a downstream exception raised into `_error_run` (`evaluator.py:213-223`), which dropped `telemetry_cb.llm_calls` and `usage_cb`.*
+
+---
+
+### V2.2 Per-Failure Exception, Error Message, and Stage Breakdown (`11 / 15` Failed Runs)
+
+**Confirmed Upstream Failure (`[CONFIRMED]`):** Every single one of the 11 failed runs encountered the **exact same Gemini API Free-Tier daily quota exhaustion error**:
+- **HTTP Status / Error Code:** `429 RESOURCE_EXHAUSTED` on model `gemini-3.5-flash-lite`
+- **Exact Quota Metric & Limit:** `quotaMetric: generativelanguage.googleapis.com/generate_content_free_tier_requests`, `quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier`, `quotaValue: 500` (*"Generate content requests per day limit exceeded on Free Tier"*).
+- **Retry-After Countdown:** Monotonically decreased from `retryDelay: 71578s` (`19h52m58s`) on `CNF-02` `NV` (L6) down to `71093s` (`19h44m53s`) on `CNF-05` `WV` (L16), spanning ~8 minutes of wall-clock benchmark execution.
+
+| QID | Config | CSV / JSONL Line | Outer Exception / Error Prefix | Exact Failing Stage & Code Path | Completed Upstream Steps Before Failure |
+| :--- | :--- | :-: | :--- | :--- | :--- |
+| `CNF-02` | `multi_agent_no_verification` | L6 / L5 | `RuntimeError: Research agent failed during synthesis: ... 429 RESOURCE_EXHAUSTED` | **Researcher LLM synthesis** (`researcher.py:96-98`) | Planner LLM succeeded + `6` Tavily searches ran (`search_api_calls=6`). |
+| `CNF-02` | `multi_agent_with_verification` | L7 / L6 | `Planner error: Planner agent failed to generate a plan: ... 429 RESOURCE_EXHAUSTED` | **Planner node** (`planner.py:50-52`, caught in `nodes.py:47-48`) | None (`search_api_calls=0`). Routed to `writer_node` error fallback (`workflow.py:13-14`, `nodes.py:92-100`). |
+| `CNF-03` | `single_agent` | L8 / L7 | `RuntimeError: Research agent failed during synthesis: ... 429 RESOURCE_EXHAUSTED` | **Researcher LLM synthesis** (`researcher.py:96-98`) | `1` Tavily search ran (`search_api_calls=1`). |
+| `CNF-03` | `multi_agent_no_verification` | L9 / L8 | `RuntimeError: Report writer agent failed: ... 429 RESOURCE_EXHAUSTED` | **Report Writer LLM** (`writer.py:81-83`) | Planner LLM + `6` Tavily searches + Researcher LLM all succeeded before Writer hit 429 (`latency=95.77s`). |
+| `CNF-03` | `multi_agent_with_verification` | L10 / L9 | `Planner error: Planner agent failed to generate a plan: ... 429 RESOURCE_EXHAUSTED` | **Planner node** (`planner.py:50-52`, `nodes.py:47-48`) | None (`search_api_calls=0`). |
+| `CNF-04` | `single_agent` | L11 / L10 | `RuntimeError: Research agent failed during synthesis: ... 429 RESOURCE_EXHAUSTED` | **Researcher LLM synthesis** (`researcher.py:96-98`) | `1` Tavily search ran (`search_api_calls=1`). |
+| `CNF-04` | `multi_agent_no_verification` | L12 / L11 | `RuntimeError: Planner agent failed to generate a plan: ... 429 RESOURCE_EXHAUSTED` | **Planner** (`planner.py:50-52`) | None (`search_api_calls=0`). |
+| `CNF-04` | `multi_agent_with_verification` | L13 / L12 | `Planner error: Planner agent failed to generate a plan: ... 429 RESOURCE_EXHAUSTED` | **Planner node** (`planner.py:50-52`, `nodes.py:47-48`) | None (`search_api_calls=0`). |
+| `CNF-05` | `single_agent` | L14 / L13 | `RuntimeError: Research agent failed during synthesis: ... 429 RESOURCE_EXHAUSTED` | **Researcher LLM synthesis** (`researcher.py:96-98`) | `1` Tavily search ran (`search_api_calls=1`). |
+| `CNF-05` | `multi_agent_no_verification` | L15 / L14 | `RuntimeError: Planner agent failed to generate a plan: ... 429 RESOURCE_EXHAUSTED` | **Planner** (`planner.py:50-52`) | None (`search_api_calls=0`). |
+| `CNF-05` | `multi_agent_with_verification` | L16 / L15 | `Researcher error: Research agent failed during synthesis: ... 429 RESOURCE_EXHAUSTED` | **Researcher node** (`researcher.py:96-98`, caught in `nodes.py:75-76`) | Planner LLM succeeded (`llm_api_calls=1`, `478` provider tokens) + `6` Tavily searches ran (`search_api_calls=6`). |
+
+- **Latency on Failed Runs (`[CONFIRMED]` observation / `[UNCONFIRMED]` SDK backoff detail):** Even immediate Planner failures with `0` searches took `36.43s`–`37.28s` (`CNF-02 WV` L7, `CNF-03 WV` L10, `CNF-04 NV/WV` L12/L13, `CNF-05 NV` L15), and `single_agent` Researcher failures took `39.50s`–`40.74s` (L8, L11, L14). `[UNCONFIRMED]` This ~36–40s floor is consistent with `langchain-google-genai` / `google-genai` automatic retry backoff on HTTP 429 before raising, though exact SDK retry attempts were not logged.
+
+---
+
+### V2.3 Why Multi-Agent Configurations Have Only 20% Completion
+
+- **`[CONFIRMED]` Daily Quota Exhaustion + Execution Order:**
+  - `run_checkpointed_benchmark` (`evaluator.py:322-330`) runs questions sequentially `CNF-01 -> CNF-05`, and within each question runs `single_agent -> multi_agent_no_verification -> multi_agent_with_verification`.
+  - Runs 1–3 (`CNF-01` `SA`/`NV`/`WV`) completed cleanly (`2 + 3 + 4 = 9` LLM calls).
+  - Run 4 (`CNF-02` `SA`) completed cleanly (`+2` LLM calls; cumulative `11` calls in v2).
+  - Run 5 (`CNF-02` `NV`) exhausted the project's **500 requests/day** Gemini Free Tier quota (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`) during Researcher synthesis, immediately after Planner succeeded.
+  - Because `multi_agent_no_verification` (3 sequential LLM calls) and `multi_agent_with_verification` (4 sequential LLM calls) require more consecutive successful calls per question and ran **after** `single_agent` on `CNF-02`, both completed only **`CNF-01`** (`1 / 5 = 20%`, `docs/benchmark_v2_summary.json:34, 64`), whereas `single_agent` completed **`CNF-01` and `CNF-02`** (`2 / 5 = 40%`, `docs/benchmark_v2_summary.json:4`).
+- **`[UNCONFIRMED]` Why occasional single calls slipped through after the cap:** On `CNF-02 NV` (Planner), `CNF-03 NV` (Planner + Researcher), and `CNF-05 WV` (Planner), individual Gemini requests occasionally succeeded before a subsequent request returned 429. This is consistent with distributed/sliding quota accounting on Gemini's global endpoint, but cannot be proven from local logs (`[UNCONFIRMED]`).
+
+---
+
+### V2.4 Root Cause of Low Citation Accuracy & Coverage: Workflow Failures vs. Retrieval vs. Evaluation
+
+1. **Primary Cause — External Quota-Induced Workflow Failures (`[CONFIRMED]`):**
+   - Across **all 4 completed runs**, `citation_accuracy` was **100% (`1.0`)** (`CNF-01 SA=1.0`, `CNF-01 NV=1.0`, `CNF-01 WV=1.0`, `CNF-02 SA=1.0`), and `evidence_coverage` was **100% (`1.0`)** on all 3 `CNF-01` runs and **75% (`0.75`)** on `CNF-02 SA`.
+   - All `0.0` scores (11/15 runs) came exclusively from 429-aborted runs (`task_completed = False`, `retrieved_evidence_count = 0`).
+2. **Secondary Cause — Evaluation Aggregation Includes Failed Runs as `0.0` (`[CONFIRMED]`):**
+   - `aggregate_run_metrics` (`metrics.py:371-456`) computes `citation_accuracy`, `evidence_coverage`, `factual_support`, `contradiction_detection_rate`, `verification_precision`, and `verification_recall` across **all `n = 5` rows**, including failed runs recorded as `0.0`/`False`.
+   - Consequently, `1` perfect run (`1.0`) + `4` quota-failed runs (`0.0`) averages to **`0.20`** in `docs/benchmark_v2_summary.json:35, 37, 65, 67, 69, 72, 73, 74`—conflating API quota outages with model/agent quality.
+3. **NOT a Retrieval Problem (`[CONFIRMED]`):**
+   - Tavily search succeeded whenever reached: `CNF-01` retrieved `4` (`SA`), `16` (`NV`), and `21` (`WV`) unique sources; `CNF-02 SA` retrieved `4`; and failed runs where Tavily executed before the 429 error still logged `search_api_calls = 1` (`CNF-03/04/05 SA`) and `search_api_calls = 6` (`CNF-02/03 NV`, `CNF-05 WV`). Their `retrieved_evidence_count = 0` occurred solely because `run_research` raised before returning `ResearchFindings`.
+   - The only genuine coverage gap on a completed run was `CNF-02 SA` (`0.75` from 4 sources, `docs/benchmark_v2_runs.csv:5`).
+
+---
+
+### V2.5 Trace of the One Question Where Contradiction Detection Succeeded (`CNF-01` `WV`)
+
+- **Exact Record (`docs/benchmark_v2_runs.csv:4`, `docs/benchmark_v2_checkpoint.jsonl:3`):**
+  - `sample_id = CNF-01`, `config_name = multi_agent_with_verification`, `task_completed = True`, `citation_accuracy = 1.0`, `evidence_coverage = 1.0`, `factual_support = 1.0`, `unsupported_claim_rate = 0.0`, **`contradiction_detected = True`**, `verification_precision = 1.0`, `verification_recall = 1.0`, `llm_api_calls = 4`, `search_api_calls = 6`, `retrieved_evidence_count = 21`, `latency_seconds = 48.1097`, `provider_total_tokens = 18,761`.
+  - **Logged contradiction (`docs/benchmark_v2_checkpoint.jsonl:3`):**
+    > *"Some studies and frameworks (e.g., ORCH on MMLU-Pro and GSM8K, and Collabnix reviews) report that multi-agent decomposition-and-merge or collaboration mechanisms can substantially improve accuracy and outperform single-agent setups. Conversely, recent controlled evaluations (such as Tran & Kiela / Stanford research) show that single-agent systems match or outperform multi-agent setups when thinking token budgets and computation are strictly equalized."*
+- **What Happened Differently:**
+  1. **Compared to v2 `CNF-02`–`CNF-05` (`[CONFIRMED]`):** `CNF-01` was the **only** question where `multi_agent_with_verification` reached the Verifier (`1 / 1 = 100%` contradiction detection among completed verified runs; `CNF-02`–`CNF-05` aborted at Planner or Researcher due to HTTP 429).
+  2. **Compared to v1 `CNF-01` `WV` (`docs/benchmark_runs.csv:49`, where `contradiction_detected = False`):**
+     - `[CONFIRMED]` All three v2 contradiction upgrades were active: `VerificationResult.contradictions` schema description (`schemas/evidence.py:40-49`), sharpened `VERIFIER_SYSTEM_PROMPT` (`verifier.py:22-26`), and titles/dates in `_format_audit_input` (`verifier.py:42-46`). The Verifier's output explicitly named both conflicting study groups and benchmarks as instructed.
+     - `[CONFIRMED]` `CNF-01` `WV` retrieved `21` deduplicated sources across `6` queries (vs. `16` across `4` queries in `CNF-01 NV` and `4` across `1` query in `CNF-01 SA`), providing broad cross-study evidence.
+     - `[UNCONFIRMED]` Because v1 did not log `retrieved_evidence_count` or raw snippets, we cannot confirm whether v1 `CNF-01` retrieved the same opposing papers (ORCH vs. Tran & Kiela / Stanford) and failed to flag them, or retrieved a narrower/different evidence set.
+
+---
+
+### V2.6 Provider Tokens vs. Estimated Tokens Across All Three Configurations
+
+#### A. Run-Level Comparison on All Provider-Backed Runs (`5 / 15` runs)
+
+| QID | Config | CSV Line | Done | LLM Calls | Ev Cnt | Provider In / Out / Total | Heuristic Est In / Out / Total | Est / Prov | Delta (`Prov - Est`) |
+| :--- | :--- | :-: | :-: | :-: | :-: | --: | --: | :-: | --: |
+| `CNF-01` | `single_agent` | L2 | True | 2 | 4 | 2,422 / 1,342 / **3,764** | 1,631 / 746 / 2,377 | 63.2% | +1,387 |
+| `CNF-02` | `single_agent` | L5 | True | 2 | 4 | 2,040 / 1,463 / **3,503** | 1,417 / 1,010 / 2,427 | 69.3% | +1,076 |
+| `CNF-01` | `multi_agent_no_verification` | L3 | True | 3 | 16 | 5,892 / 1,498 / **7,390** | 5,101 / 1,098 / 6,199 | 83.9% | +1,191 |
+| `CNF-01` | `multi_agent_with_verification` | L4 | True | 4 | 21 | 15,016 / 3,745 / **18,761** | 14,439 / 2,640 / 17,079 | 91.0% | +1,682 |
+| `CNF-05` | `multi_agent_with_verification` | L16 | **False** | 1 | 0 | 119 / 359 / **478** | 783 / 766 / 1,549 | 324.1% | -1,071 |
+
+#### B. Key Token Accounting Findings (`[CONFIRMED]`)
+1. **Real Verification Token Overhead Validated (`CNF-01`):** Actual provider usage rose monotonically: **`3,764`** (`SA`, 2 calls, 4 sources) -> **`7,390`** (`NV`, 3 calls, 16 sources) -> **`18,761`** (`WV`, 4 calls, 21 sources) — **`+11,371` provider tokens (`2.54×`)** for `WV` over `NV`, confirming v1's `+27.13` estimated-token delta was purely a formula artifact.
+2. **Consistent `+1,076` to `+1,682` Under-Estimation by Heuristic on Completed Runs:** Even with the config-aware heuristic (`metrics.py:114-163`), real provider totals exceed heuristic totals by ~1.1k–1.7k tokens (`+9.8%` to `+58.4%`) because the heuristic omits system prompts, XML tags, URLs, JSON schemas, and any Gemini thinking/reasoning tokens (`[CONFIRMED]` that `metrics.py:114-163` omits prompts/schemas; `[UNCONFIRMED]` exact share of Gemini `thoughts_token_count` since `output_token_details` was not persisted).
+3. **Three Newly Surfaced Error-Path Telemetry Quirks (`[CONFIRMED]` — do not fix until approved):**
+   - **Partial-failure pollution of `avg_provider_tokens` (`docs/benchmark_v2_summary.json:78-80`):** Because `CNF-05 WV` (L16) caught its Researcher 429 inside `nodes.py:75-76` instead of raising out of `run_research_workflow`, its 1-call Planner usage (`478` tokens) was averaged with completed `CNF-01 WV` (`18,761` tokens), distorting `avg_provider_tokens` to **`(18,761 + 478) / 2 = 9,619.5`** (`std = 12,928.03`).
+   - **Dropped provider tokens on `except Exception` failures (`evaluator.py:213-223`):** On `CNF-02 NV` (L6, Planner succeeded) and `CNF-03 NV` (L9, Planner + Researcher succeeded), raising out of the `with _capture_llm_telemetry()` block caused `_error_run` to drop `usage_cb` and `telemetry_cb.llm_calls`, logging `token_source="estimated"`, `llm_api_calls=0`, and `estimated_tokens=0`.
+   - **Phantom heuristic tokens on 0-LLM-call `WV` Planner failures (`docs/benchmark_v2_runs.csv:7, 10, 13`; `docs/benchmark_v2_summary.json:81-83`):** When `planner_node` fails, `_route_after_planner` (`workflow.py:13-14`) routes to `writer_node` (`nodes.py:92-100`), which generates a synthetic error `FinalReport` containing the full 429 JSON error string in `report.limitations`. `evaluator.py:227-236` then feeds that error report into `estimate_workflow_tokens`, reporting `507`, `539`, and `525` estimated tokens (`avg_estimated_tokens = 523.67`) despite **`llm_api_calls = 0`**.
+
+---
+
+### V2.7 Provenance Proof: Are Provider Tokens Real Gemini `usage_metadata`?
+
+**`[CONFIRMED: YES]` — Provider token values come directly from actual Gemini API `usage_metadata`, not estimates.** Four independent pieces of evidence confirm this:
+1. **Direct code path (`evaluator.py:86-94, 121-141, 239-250`):** `token_source="provider"` and `provider_*_tokens` are populated exclusively from `langchain_core.callbacks.get_usage_metadata_callback()` / `_LLMTelemetryCallback.on_llm_end` reading `AIMessage.usage_metadata`.
+2. **Distinct values from heuristic columns on every single provider row:** e.g., `CNF-01 SA` (`3,764` provider vs. `2,377` estimated), `CNF-01 NV` (`7,390` vs. `6,199`), `CNF-01 WV` (`18,761` vs. `17,079`), `CNF-02 SA` (`3,503` vs. `2,427`).
+3. **1:1 correspondence with `llm_api_calls`:** Every row with `token_source="provider"` has `llm_api_calls >= 1` (`2, 3, 4, 2, 1`), while every row with `llm_api_calls == 0` has `token_source="estimated"` and `provider_*_tokens = null`.
+4. **Single-call signature on `CNF-05 WV` (L16):** `119` prompt / `359` output / `478` total tokens on `llm_api_calls = 1` matches a single real Gemini Planner call (`PLANNER_SYSTEM_PROMPT` + query ≈ 119 tokens; structured JSON plan ≈ 359 tokens), completely distinct from the heuristic (`783 / 766 / 1,549`).
+
+---
+
+### V2.8 Comparison with Original v1 Benchmark (`CNF-01`–`CNF-05` Subset)
+
+Comparing v2 (`docs/benchmark_v2_runs.csv:2-16`) against the identical 5-question `conflicting_research_evidence` subset of v1 (`docs/benchmark_runs.csv:47-61`) without modifying either dataset:
+
+#### A. Subset Aggregate Comparison (`n = 5` per config)
+
+| Config | Metric Scope | Comp | Cit Acc | Cov | Factual Support | Contr Det | Ver Prec / Rec | Mean Lat (s) | Tokens (v1 Est vs. v2 Prov) | API Errors |
+| :--- | :--- | :-: | :-: | :-: | :-: | :-: | :-: | --: | --: | :-: |
+| `single_agent` | **v1** (`CNF-01..05`, n=5) | 1.00 | 1.00 | 0.9500 | 1.00* | 0.00* | 0.80 / 1.00* | 10.12 | 4,438.6 est | 0 |
+| `single_agent` | **v2** (all n=5 / completed n=2) | 0.40 | 0.40 / **1.00** | 0.35 / **0.875** | `null` | `null` | `null` / `null` | 29.49 / **13.44** | **3,633.5** prov (n=2) | **3** |
+| `multi_agent_no_verification` | **v1** (`CNF-01..05`, n=5) | 1.00 | 1.00 | 0.9500 | 1.00* | 0.00* | 0.90 / 1.00* | 29.32 | 16,094.2 est | 0 |
+| `multi_agent_no_verification` | **v2** (all n=5 / completed n=1) | 0.20 | 0.20 / **1.00** | 0.20 / **1.00** | `null` | `null` | `null` / `null` | 50.91 / **28.00** | **7,390.0** prov (n=1) | **4** |
+| `multi_agent_with_verification` | **v1** (`CNF-01..05`, n=5) | 1.00 | 1.00 | 0.9500 | 0.9600 | **0.00** | 0.90 / 1.00 | 34.74 | 15,550.6 est | 0 |
+| `multi_agent_with_verification` | **v2** (all n=5 / completed n=1) | 0.20 | 0.20 / **1.00** | 0.20 / **1.00** | 0.20 / **1.00** | 0.20 / **1.00** | 0.20 / **1.00** | 44.61 / **48.11** | **18,761.0** prov (completed n=1)** | **4** |
+
+*\*v1 unverified configs reported synthetic stub metrics. **v2 `summary.json` reports `9,619.5` across `provider_token_runs = 2` (completed `CNF-01` `18,761` + failed `CNF-05` `478`).*
+
+#### B. Direct Head-to-Head on `CNF-01` (Only Question Completed by All 3 Configs in Both v1 and v2)
+
+| Config | v1 (`docs/benchmark_runs.csv:47-49`) | v2 (`docs/benchmark_v2_runs.csv:2-4`) | Key Delta (`[CONFIRMED]`) |
+| :--- | :--- | :--- | :--- |
+| `single_agent` | `cov=1.0`, `prec=0.5*`, `contr=False*`, `lat=9.51s`, `est_tok=4,563` | `cov=1.0`, `prec=null`, `contr=null`, `lat=12.37s`, `prov_tok=3,764` (`est=2,377`), `ev=4` | Stub metrics removed; true provider tokens captured (`3,764`). |
+| `multi_agent_no_verification` | `cov=1.0`, `prec=1.0*`, `contr=False*`, `lat=28.68s`, `est_tok=14,104` | `cov=1.0`, `prec=null`, `contr=null`, `lat=28.00s`, `prov_tok=7,390` (`est=6,199`), `ev=16` | Stub metrics removed; eliminated v1's fake verifier billing (`14,104 -> 7,390` real tokens). |
+| `multi_agent_with_verification` | `cov=1.0`, `prec=1.0`, **`contr=False`**, `lat=26.40s`, `est_tok=11,920` | `cov=1.0`, `prec=1.0`, **`contr=True`**, `lat=48.11s`, `prov_tok=18,761` (`est=17,079`), `ev=21` | **Contradiction detection flipped `False -> True`** with named opposing studies; real provider tokens (`18,761`) accurately exceed `NV` (`7,390`) instead of v1's inverted `11,920 < 14,104`. |
+
+**Summary Takeaway:** Every v2 engineering fix worked as intended on the completed runs—real Gemini `usage_metadata` was captured (`token_source="provider"`), unverified configs cleanly emitted `null` for verification metrics, `retrieved_evidence_count` and raw `contradictions` were logged, and **`CNF-01` `WV` achieved `100%` contradiction detection** (`False -> True` vs. v1). However, because the v2 run hit Gemini Free Tier's 500 req/day quota (`429 RESOURCE_EXHAUSTED`) on run #5 (`CNF-02 NV`), **11/15 runs failed**, and three secondary telemetry/aggregation edge cases on failed runs were exposed (failed runs diluting quality averages to `0.20`, `CNF-05 WV` partial failure diluting `avg_provider_tokens` to `9,619.5`, and synthetic error reports generating `523.67` phantom estimated tokens on 0-call Planner failures).
+
+---
+
+## Evaluation Metric Specification & V2 Re-Aggregation Audit
+
+This section documents the corrected evaluation metric definitions implemented in `src/research_assistant/evaluation/metrics.py` and `src/research_assistant/evaluation/evaluator.py`, along with the offline re-aggregation of the full 90-run v2 benchmark (`docs/benchmark_v2_runs.csv` -> `docs/benchmark_v2_summary.json`).
+
+### 1. Metric Reference Table
+
+| Metric (Summary Key) | Backward-Compatible Alias | What It Measures | Numerator / Denominator | Applicable Configurations | Known Limitations |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `task_completion_rate` | — | Fraction of runs that produced a non-empty `FinalReport.executive_summary` with `error is None`. | Completed runs / Total runs (`n`). | All 3 configs | Structural completion check; does not grade prose quality. |
+| `citation_validity` | `citation_accuracy` (retained in CSV, checkpoint, and summary JSON) | URL-grounding validity: whether cited URLs originate from retrieved evidence. | Report citations whose normalized URL matches a `findings.evidence` URL / Total `report.citations` (`0.0` if citations or evidence are empty). | All 3 configs | Verifies URL provenance (non-hallucinated URLs) **only**. Does **not** perform semantic entailment or verify that the cited source actually supports the adjacent claim text. |
+| `evidence_coverage` | — | Lexical topic coverage across retrieved evidence. | `expected_topics` found via case-insensitive substring match in concatenated evidence titles + snippets / `len(expected_topics)` (`1.0` if no expected topics, `0.0` if no evidence). | All 3 configs | Pure lexical substring matching; insensitive to synonyms, semantic depth, factual accuracy, or whether the final report actually synthesizes the topic. |
+| `factual_support` | — | Fraction of unique audited claims marked supported by the Verification Agent. | Unique normalized claims marked `supported=True` (and not listed in `unsupported_claims`) / Total unique normalized claims across `verified_claims ∪ unsupported_claims` (`0.0` when empty). | `multi_agent_with_verification` only (`null` on unverified configs) | Reflects the Verification Agent's internal grounding audit rather than an independent human judge. |
+| `unsupported_claim_rate` | — | Fraction of unique audited claims marked unsupported or demoted. | Unique normalized claims marked `supported=False` or listed in `unsupported_claims` / Total unique normalized claims across `verified_claims ∪ unsupported_claims` (`0.0` when empty). | `multi_agent_with_verification` only (`null` on unverified configs) | Shares the exact same deduplicated denominator as `factual_support` so `factual_support + unsupported_claim_rate == 1.0` on any non-empty claim set (previously `compute_factual_support` used `len(verified_claims)` without deduplication or extra `unsupported_claims`). |
+| `contradiction_precision` | — | Binary contradiction classification precision across positive and negative benchmark questions. | `TP / (TP + FP)` (`0.0` when `evaluated > 0` and `TP + FP == 0`; `null` when `evaluated == 0`). | `multi_agent_with_verification` only (`null` on unverified configs) | Evaluated against question-level `expects_contradiction` ground truth (`5` positive, `25` negative); genuine conflicts surfaced on web sources for `expects_contradiction=False` questions are counted as FPs under the binary dataset label. |
+| `contradiction_recall` | `contradiction_detection_rate` (recall on valid positive runs) | Binary contradiction classification recall (sensitivity) on `expects_contradiction=True` questions. | `TP / (TP + FN)` (`0.0` when `evaluated > 0` and `TP + FN == 0`; `null` when `evaluated == 0`). | `multi_agent_with_verification` only (`null` on unverified configs) | Small positive sample (`n = 5` questions: `CNF-01`–`CNF-05`). |
+| `contradiction_f1` | — | Harmonic mean of `contradiction_precision` and `contradiction_recall`. | `2 * TP / (2 * TP + FP + FN)` (`0.0` when `evaluated > 0` and `2*TP + FP + FN == 0`; `null` when `evaluated == 0`). | `multi_agent_with_verification` only (`null` on unverified configs) | Sensitive to class imbalance (`5` positive vs. `25` negative). |
+| `contradiction_accuracy` | — | Overall binary contradiction classification accuracy across valid runs. | `(TP + TN) / (TP + FP + TN + FN)` (`null` when `evaluated == 0`). | `multi_agent_with_verification` only (`null` on unverified configs) | Dominated by negative-class prevalence (`25 / 30 = 83.3%` baseline for always predicting `False`). |
+| `contradiction_tp`, `contradiction_fp`, `contradiction_tn`, `contradiction_fn`, `contradiction_evaluated`, `contradiction_excluded` | — | Confusion-matrix counts and validity accounting for contradiction classification. | Exact counts over valid verification-enabled records; `contradiction_excluded` counts failed/incomplete/missing-prediction records. | `multi_agent_with_verification` only (`null` on unverified configs) | Per-question `contradiction_detected`, `expects_contradiction`, and raw `contradictions` strings remain preserved in CSV/JSONL. |
+| `verification_precision` | — | Claim-level precision of `supported=True` verified claims matched 1-to-1 against independent `labeled_claims`. | `TP_claims / (TP_claims + FP_claims)` where `TP_claims` matches `label="supported"` and `FP_claims` matches `label ∈ {"unsupported", "contradictory"}` (`0.0` if denominator is 0; `null` if no `labeled_claims`). | `multi_agent_with_verification` only (`null` on unverified configs) | Diagnostic granularity: 2 labeled claims per question; unlabeled extra claims are not graded as FPs. Uses deduplicated predictions + polarity-aware greedy 1-to-1 max-similarity matching. |
+| `verification_recall` | — | Claim-level recall of `label="supported"` ground-truth claims matched 1-to-1 by predicted supported claims. | `TP_claims / len(supported_gt)` (`0.0` if no predicted supported claims; `null` if no `labeled_claims`). | `multi_agent_with_verification` only (`null` on unverified configs) | One predicted claim can match at most one ground-truth claim (preventing multi-match recall inflation). |
+
+### 2. Contradiction Detection vs. Claim Verification
+
+These two metric families measure distinct behaviors and are never combined:
+- **Contradiction classification (`contradiction_*`)** is a **question-level binary classification task** over all valid runs of `multi_agent_with_verification`, comparing `expects_contradiction` (ground truth: `5` positive `CNF-01`–`CNF-05`, `25` negative) against `contradiction_detected` (prediction: `len(verification.contradictions) > 0`).
+- **Claim verification (`verification_precision`, `verification_recall`)** is a **claim-level matching task** comparing `verified_claims` marked `supported=True` against each sample's independent `labeled_claims` using polarity-aware, greedy 1-to-1 max-similarity matching.
+
+### 3. Handling Failed and Missing Records
+
+- **During execution (`evaluator.py`):** Failed runs (`_error_run` or workflow states where `error is not None` or `verification is None`) record `contradiction_detected = None`, `factual_support = None`, `unsupported_claim_rate = None`, `verification_precision = None`, and `verification_recall = None` instead of fabricating `False` or `0.0`.
+- **During aggregation (`compute_contradiction_metrics` / `aggregate_run_metrics`):** Any verification-enabled record with `error is not None`, `task_completed is False`, `contradiction_detected is None`, or `expects_contradiction is None` is **excluded** from TP/FP/TN/FN and counted in `contradiction_excluded`. Missing predictions are never counted as true negatives (`TN`).
+- **Unverified configurations (`single_agent`, `multi_agent_no_verification`):** Excluded from contradiction classification; all `contradiction_*` and `verification_*` summary fields are emitted as `null`.
+
+### 4. Offline V2 Re-Aggregation (`docs/benchmark_v2_runs.csv` -> `docs/benchmark_v2_summary.json`)
+
+Re-aggregating the existing 90-run v2 CSV (`30` completed runs per configuration, `0` API errors, `0` excluded records) offline without modifying `docs/benchmark_v2_runs.csv` or v1 files yields the following verified confusion matrix for `multi_agent_with_verification`:
+
+- **True Positives (`TP = 2`):** `CNF-01` (L49), `CNF-02` (L52)
+- **False Negatives (`FN = 3`):** `CNF-03` (L55), `CNF-04` (L58), `CNF-05` (L61)
+- **False Positives (`FP = 3`):** `CMP-03` (L25), `CMP-05` (L31), `CIT-04` (L73)
+- **True Negatives (`TN = 22`):** Remaining 22 negative questions
+- **Derived Metrics (`evaluated = 30`, `excluded = 0`):**
+  - `contradiction_precision = 2 / 5 = 0.4000` (`40.0%`)
+  - `contradiction_recall = 2 / 5 = 0.4000` (`40.0%`, matching backward-compatible `contradiction_detection_rate = 0.4`)
+  - `contradiction_f1 = 4 / 10 = 0.4000` (`40.0%`)
+  - `contradiction_accuracy = 24 / 30 = 0.8000` (`80.0%`)

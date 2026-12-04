@@ -23,7 +23,7 @@ from research_assistant.evaluation.metrics import (
     EvalSample,
     RunMetrics,
     aggregate_run_metrics,
-    compute_citation_accuracy,
+    compute_citation_validity,
     compute_evidence_coverage,
     compute_factual_support,
     compute_unsupported_claim_rate,
@@ -152,7 +152,6 @@ def _error_run(
     llm_api_calls: int = 0,
     search_api_calls: int = 0,
 ) -> RunMetrics:
-    is_verified_config = config_name == "multi_agent_with_verification"
     return RunMetrics(
         config_name=config_name,
         sample_id=sample.id,
@@ -161,16 +160,12 @@ def _error_run(
         task_completed=False,
         citation_accuracy=0.0,
         evidence_coverage=0.0,
-        factual_support=0.0 if is_verified_config else None,
-        unsupported_claim_rate=0.0 if is_verified_config else None,
-        contradiction_detected=False if is_verified_config else None,
+        factual_support=None,
+        unsupported_claim_rate=None,
+        contradiction_detected=None,
         expects_contradiction=sample.expects_contradiction,
-        verification_precision=(
-            0.0 if (is_verified_config and sample.labeled_claims) else None
-        ),
-        verification_recall=(
-            0.0 if (is_verified_config and sample.labeled_claims) else None
-        ),
+        verification_precision=None,
+        verification_recall=None,
         latency_seconds=round(elapsed, 4),
         token_source="estimated",
         estimated_tokens=0,
@@ -304,16 +299,12 @@ def _run_config_once(
             est_in, est_out, input_rate_per_1m, output_rate_per_1m
         )
 
-    if is_verified_config:
+    if is_verified_config and error_msg is None and verification_for_metrics is not None:
         factual_support: float | None = compute_factual_support(verification_for_metrics)
         unsupported_rate: float | None = compute_unsupported_claim_rate(
             verification_for_metrics
         )
-        contradictions_list = (
-            list(verification_for_metrics.contradictions)
-            if verification_for_metrics is not None
-            else []
-        )
+        contradictions_list = list(verification_for_metrics.contradictions)
         contradiction_hit: bool | None = len(contradictions_list) > 0
         prec, rec = compute_verification_precision_recall(
             sample.labeled_claims,
@@ -337,7 +328,7 @@ def _run_config_once(
         task_completed=bool(
             report is not None and bool(report.executive_summary) and error_msg is None
         ),
-        citation_accuracy=compute_citation_accuracy(report, findings),
+        citation_accuracy=compute_citation_validity(report, findings),
         evidence_coverage=compute_evidence_coverage(sample.expected_topics, findings),
         factual_support=factual_support,
         unsupported_claim_rate=unsupported_rate,
@@ -397,6 +388,84 @@ def export_runs_csv(runs: list[RunMetrics], csv_path: str | Path) -> None:
             if isinstance(row.get("contradictions"), list):
                 row["contradictions"] = json.dumps(row["contradictions"])
             writer.writerow(row)
+
+
+def _parse_optional_bool(value: str | None) -> bool | None:
+    if value is None or value == "":
+        return None
+    lowered = value.strip().lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    return None
+
+
+def _parse_optional_float(value: str | None) -> float | None:
+    if value is None or value == "":
+        return None
+    return float(value)
+
+
+def _parse_optional_int(value: str | None) -> int | None:
+    if value is None or value == "":
+        return None
+    return int(value)
+
+
+def load_runs_csv(csv_path: str | Path) -> list[RunMetrics]:
+    """Load per-run benchmark records from a benchmark CSV export."""
+    path = Path(csv_path)
+    runs: list[RunMetrics] = []
+    with path.open("r", newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            raw_contradictions = row.get("contradictions") or ""
+            contradictions = json.loads(raw_contradictions) if raw_contradictions else []
+            citation_val = row.get("citation_accuracy")
+            if citation_val is None or citation_val == "":
+                citation_val = row.get("citation_validity", "0.0")
+            runs.append(
+                RunMetrics(
+                    config_name=row["config_name"],
+                    sample_id=row.get("sample_id", ""),
+                    category=row.get("category", "general"),
+                    run_index=int(row.get("run_index") or 1),
+                    task_completed=bool(_parse_optional_bool(row.get("task_completed"))),
+                    citation_accuracy=float(citation_val),
+                    evidence_coverage=float(row.get("evidence_coverage") or 0.0),
+                    factual_support=_parse_optional_float(row.get("factual_support")),
+                    unsupported_claim_rate=_parse_optional_float(
+                        row.get("unsupported_claim_rate")
+                    ),
+                    contradiction_detected=_parse_optional_bool(
+                        row.get("contradiction_detected")
+                    ),
+                    expects_contradiction=bool(
+                        _parse_optional_bool(row.get("expects_contradiction"))
+                    ),
+                    verification_precision=_parse_optional_float(
+                        row.get("verification_precision")
+                    ),
+                    verification_recall=_parse_optional_float(row.get("verification_recall")),
+                    latency_seconds=float(row.get("latency_seconds") or 0.0),
+                    token_source=row.get("token_source") or "estimated",
+                    provider_input_tokens=_parse_optional_int(row.get("provider_input_tokens")),
+                    provider_output_tokens=_parse_optional_int(row.get("provider_output_tokens")),
+                    provider_total_tokens=_parse_optional_int(row.get("provider_total_tokens")),
+                    estimated_input_tokens=int(row.get("estimated_input_tokens") or 0),
+                    estimated_output_tokens=int(row.get("estimated_output_tokens") or 0),
+                    estimated_tokens=int(row.get("estimated_tokens") or 0),
+                    estimated_api_cost_usd=float(row.get("estimated_api_cost_usd") or 0.0),
+                    retries=int(row.get("retries") or 0),
+                    llm_api_calls=int(row.get("llm_api_calls") or 0),
+                    search_api_calls=int(row.get("search_api_calls") or 0),
+                    api_calls=int(row.get("api_calls") or 0),
+                    retrieved_evidence_count=int(row.get("retrieved_evidence_count") or 0),
+                    contradictions=contradictions,
+                    error=row.get("error") or None,
+                )
+            )
+    return runs
 
 
 def run_checkpointed_benchmark(

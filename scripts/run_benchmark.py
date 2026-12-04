@@ -42,11 +42,14 @@ def _fmt_int(value: float | None) -> str:
 def format_markdown_table(summary: dict[str, dict[str, float | None]]) -> str:
     """Format aggregated benchmark metrics as a Markdown table."""
     header = (
-        "| Config | n | Comp | Cit Acc | Cov | Support | Unsup | Contr Det "
+        "| Config | n | Comp | Cit Val | Cov | Support | Unsup "
+        "| Contr Prec | Contr Rec | Contr F1 | Contr Acc "
         "| Ver Prec | Ver Rec | Mean Lat (s) | P95 Lat (s) | Prov Tokens | Est Tokens "
         "| Cost ($) | Errs |\n"
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: "
-        "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |"
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: "
+        "| :---: | :---: | :---: | :---: "
+        "| :---: | :---: | :---: | :---: | :---: | :---: "
+        "| :---: | :---: |"
     )
     rows = []
     for name, m in summary.items():
@@ -54,15 +57,20 @@ def format_markdown_table(summary: dict[str, dict[str, float | None]]) -> str:
         lat_std = m["std_latency_seconds"] or 0.0
         lat_p95 = m["p95_latency_seconds"] or 0.0
         cost = m["total_estimated_cost_usd"] or 0.0
+        cit_val = m.get("citation_validity", m.get("citation_accuracy"))
+        contr_rec = m.get("contradiction_recall", m.get("contradiction_detection_rate"))
         rows.append(
             f"| `{name}` "
             f"| {int(m['sample_size'] or 0)} "
             f"| {_fmt_pct(m['task_completion_rate'])} "
-            f"| {_fmt_pct(m['citation_accuracy'])} "
+            f"| {_fmt_pct(cit_val)} "
             f"| {_fmt_pct(m['evidence_coverage'])} "
             f"| {_fmt_pct(m['factual_support'])} "
             f"| {_fmt_pct(m['unsupported_claim_rate'])} "
-            f"| {_fmt_pct(m['contradiction_detection_rate'])} "
+            f"| {_fmt_pct(m.get('contradiction_precision'))} "
+            f"| {_fmt_pct(contr_rec)} "
+            f"| {_fmt_pct(m.get('contradiction_f1'))} "
+            f"| {_fmt_pct(m.get('contradiction_accuracy'))} "
             f"| {_fmt_pct(m['verification_precision'])} "
             f"| {_fmt_pct(m['verification_recall'])} "
             f"| {lat_mean:.2f}±{lat_std:.2f} "
