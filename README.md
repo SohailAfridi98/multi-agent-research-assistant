@@ -22,7 +22,7 @@ flowchart TD
 - **Independent Verification**: Audits raw evidence snippets directly, demotes claims without valid retrieved URLs, and flags contradictions.
 - **Prompt-Injection Defenses**: Sanitizes boundary tags and scans untrusted web/PDF content for instruction-override or exfiltration patterns.
 - **Web + PDF Research Modes**: Live web search via Tavily and local PDF research using PyMuPDF + `BAAI/bge-small-en-v1.5` + FAISS + BM25.
-- **Gradio UI & Offline CI**: Interactive web app (`src/research_assistant/app.py`) and 44 offline `pytest` unit tests + `ruff` checks in GitHub Actions.
+- **Gradio UI & Offline CI**: Interactive web app (`src/research_assistant/app.py`) and 52 offline `pytest` unit tests + `ruff` checks in GitHub Actions.
 
 ## Demo Screenshots
 
