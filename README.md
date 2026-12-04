@@ -1,9 +1,8 @@
 # Multi-Agent Research Assistant
 
-[[https://github.com/SohailAfridi98/multi-agent-research-assistant/actions/workflows/ci.yml/badge.svg]](https://github.com/SohailAfridi98/multi-agent-research-assistant/actions/workflows/ci.yml)
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SohailAfridi98/multi-agent-research-assistant/blob/main/notebooks/demo.ipynb)
+[![CI](https://github.com/SohailAfridi98/multi-agent-research-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/SohailAfridi98/multi-agent-research-assistant/actions/workflows/ci.yml) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SohailAfridi98/multi-agent-research-assistant/blob/main/notebooks/demo.ipynb)
 
-A modular multi-agent AI research system built with **LangGraph**, **Gemini**, **Tavily**, and **Hybrid PDF Retrieval (PyMuPDF + FAISS + BM25)**. Specialized agents collaborate to plan subtasks, collect evidence, verify claims against raw sources, and generate cited reports.
+A modular multi-agent AI research system built with **LangGraph**, **Gemini**, **Tavily**, and **Hybrid PDF Retrieval (PyMuPDF + FAISS + BM25)**. Specialized agents collaborate to plan subtasks, collect evidence, verify claims against raw sources, and generate cited reports. It directly addresses common single-LLM research failures—missed subtopics, hallucinated citations, and prompt injection hidden inside untrusted web or PDF sources.
 
 ## Architecture
 
@@ -44,9 +43,9 @@ flowchart TD
 git clone https://github.com/SohailAfridi98/multi-agent-research-assistant.git
 cd multi-agent-research-assistant
 python -m venv .venv
-source .venv/Scripts/activate
+source .venv/Scripts/activate  # macOS/Linux: source .venv/bin/activate | PowerShell: .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
-cp .env.example .env
+cp .env.example .env           # Add GEMINI_API_KEY and TAVILY_API_KEY to .env
 ```
 
 ### Launch the Gradio App
@@ -60,7 +59,7 @@ ruff check .
 pytest -v
 ```
 
-### Live Benchmark Results (30 Questions × 6 Categories, `gemini-3.5-flash-lite` + Tavily)
+## Live Benchmark Results (30 Questions × 6 Categories, `gemini-3.5-flash-lite` + Tavily)
 
 Evaluated across 30 ground-truth questions (90 total runs, 0 API errors) covering AI security, technical comparisons, LangGraph architecture, conflicting evidence, citation verification, and adversarial indirect prompt injection (`python scripts/run_benchmark.py --delay 2.0`). Raw per-run records are saved in `docs/benchmark_runs.csv` and summary statistics in `docs/benchmark_summary.json`.
 
@@ -75,4 +74,4 @@ Evaluated across 30 ground-truth questions (90 total runs, 0 API errors) coverin
 - **Verification Restores Precision & Hits 100% Recall**: Broadening search without verification slightly dropped verification precision (`80%` -> `77%`), whereas adding the independent Verification Agent achieved the highest precision (**`82%`**), **`100%` recall**, and flagged `2%` unsupported claims.
 - **Latency & Token Trade-Off**: Full verification adds ~27s mean latency (P95 `56.06s`) and ~3.5x total pipeline tokens (`4,602` -> `15,918`, `$0.00` on Gemini free tier). Explicit contradiction extraction on nuanced debates (`Contr Det = 0%`) remains an active area for future improvement.
 
-See [docs/DESIGN_DOC.md](docs/DESIGN_DOC.md) for architecture and security details.
+See [docs/DESIGN_DOC.md](docs/DESIGN_DOC.md) for architecture and security details, and [docs/BENCHMARK_AUDIT.md](docs/BENCHMARK_AUDIT.md) for the detailed v1/v2 benchmark audit. Licensed under the [MIT License](LICENSE).
