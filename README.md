@@ -23,6 +23,20 @@ flowchart TD
 - **Web + PDF Research Modes**: Live web search via Tavily and local PDF research using PyMuPDF + `BAAI/bge-small-en-v1.5` + FAISS + BM25.
 - **Gradio UI & Offline CI**: Interactive web app (`src/research_assistant/app.py`) and 44 offline `pytest` unit tests + `ruff` checks in GitHub Actions.
 
+## Demo Screenshots
+
+### Dashboard Overview
+![Dashboard Overview](docs/assets/dashboard_overview.png)
+*Main Gradio interface featuring live status cards for all four agents, the LangGraph conditional workflow bar, and the real-time six-metric statistics strip.*
+
+### Live Multi-Agent Workflow & Cited Report
+![Live Multi-Agent Workflow](docs/assets/dashboard_workflow.png)
+*Completed research run displaying green agent status cards (95% verification confidence), the `Conditional Loop: 1/2` workflow bar, and an inline-cited Final Research Report.*
+
+### Query Controls & Verification Audit Tabs
+![Verification and Audit Workspace](docs/assets/dashboard_verification.png)
+*Interactive Web/PDF/Hybrid research controls, preset prompts, report export accordion, and dedicated `Agent Activity & Security` and `Source Citations` verification audit tabs.*
+
 ## Quickstart
 
 ```bash
