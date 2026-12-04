@@ -1,6 +1,7 @@
 # Multi-Agent Research Assistant
 
 [[https://github.com/SohailAfridi98/multi-agent-research-assistant/actions/workflows/ci.yml/badge.svg]](https://github.com/SohailAfridi98/multi-agent-research-assistant/actions/workflows/ci.yml)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SohailAfridi98/multi-agent-research-assistant/blob/main/notebooks/demo.ipynb)
 
 A modular multi-agent AI research system built with **LangGraph**, **Gemini**, **Tavily**, and **Hybrid PDF Retrieval (PyMuPDF + FAISS + BM25)**. Specialized agents collaborate to plan subtasks, collect evidence, verify claims against raw sources, and generate cited reports.
 
